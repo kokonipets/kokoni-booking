@@ -2388,8 +2388,8 @@ export default function DeskAdmin() {
         const cut = ownerShare(a).cut
         const amt = cut.comm + cut.tip
         const pet = (a.pets as { name?: string } | null)?.name ?? 'Pet'
-        if (a.assigned_groomer) (assistByGroomer[a.assigned_groomer] ||= []).push({ date: a.appointment_date, pet, kind: 'by', other: a.helper_groomer, amount: amt })
-        ;(assistByGroomer[a.helper_groomer] ||= []).push({ date: a.appointment_date, pet, kind: 'for', other: a.assigned_groomer || '—', amount: amt })
+        if (a.assigned_groomer) (assistByGroomer[canonicalStaffName(a.assigned_groomer, staff.map(s => s.name)) || ''] ||= []).push({ date: a.appointment_date, pet, kind: 'by', other: canonicalStaffName(a.helper_groomer, staff.map(s => s.name)) || '', amount: amt })
+        ;(assistByGroomer[canonicalStaffName(a.helper_groomer, staff.map(s => s.name)) || ''] ||= []).push({ date: a.appointment_date, pet, kind: 'for', other: canonicalStaffName(a.assigned_groomer, staff.map(s => s.name)) || '—', amount: amt })
       })
       Object.values(assistByGroomer).forEach(l => l.sort((x, y) => x.date.localeCompare(y.date)))
 
