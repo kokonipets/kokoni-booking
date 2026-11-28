@@ -2860,7 +2860,8 @@ export default function DeskAdmin() {
         dy = drawDailyHeader(dy)
         const drH = 26
         let prevDate = '', groupIdx = -1
-        items.forEach((it) => {
+        // Assist rows are appended after the groomer's own rows — sort by date so each lands on its day
+        ;[...items].sort((a, b) => a.date.localeCompare(b.date)).forEach((it) => {
           if (dy > H - 70) { doc.addPage(); dy = M; prevDate = ''; dy = drawDailyHeader(dy) }
           const newDate = it.date !== prevDate
           if (newDate) groupIdx += 1
@@ -2869,11 +2870,16 @@ export default function DeskAdmin() {
             doc.setTextColor(...BLUE); doc.setFont('helvetica', 'bold'); doc.setFontSize(9)
             doc.text(fmtDate(it.date), cDate, dy + 16)
           }
+          // Assist rows: "多米 (assist for Wylie Shen)" → dog name on top, "Assist for Wylie Shen" underneath
+          const am = it.service === 'Assist' ? /^(.*) \((assist for .*)\)$/.exec(it.dog || '') : null
+          const dogName = fit(am ? am[1] : (it.dog || '—'), cSvc - cDog - 14) || '—'
+          const sub = am ? 'A' + am[2].slice(1) : it.breed
           doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5)
-          doc.text(fit(it.dog || '—', cSvc - cDog - 6) || '—', cDog, dy + (it.breed ? 12 : 16))
-          if (it.breed) {
+          doc.text(dogName, cDog, dy + (sub ? 12 : 16))
+          if (sub) {
+            const subText = fit(sub, cSvc - cDog - 6)
             doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GREY)
-            doc.text(fit(it.breed, cSvc - cDog - 6), cDog, dy + 21)
+            doc.text(subText, cDog, dy + 21)
           }
           doc.setTextColor(...INK); doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
           doc.text(fit(it.service || '', svcMaxW), cSvc, dy + 16)
