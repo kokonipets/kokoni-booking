@@ -830,12 +830,12 @@ export default function DeskAdmin() {
   const [payrollSelectedGroomer, setPayrollSelectedGroomer] = useState('')
   type PayrollDailyRow = {date:string;appts:number;revenue:number;tips:number;commission:number;tipShare:number}
   type PayrollItemRow = {date:string;dog:string;breed:string;service:string;amount:number;commission:number;tip:number;paid:boolean}
-  type PayrollGroomerRow = {name:string;helperJobs?:number;appts:number;revenue:number;tips:number;commission:number;tipShare:number;commRate:number;tipRate:number}
+  type PayrollGroomerRow = {name:string;helperJobs?:number;appts:number;revenue:number;tips:number;commission:number;tipShare:number;commRate:number;tipRate:number;hours?:number;hourlyRate?:number;hourlyPay?:number;hourlyDays?:{date:string;minutes:number}[]}
   type PayrollAssistLine = {date:string;pet:string;kind:'by'|'for';other:string;amount:number}
   type PayrollReportData = {daily: PayrollDailyRow[]; groomers: PayrollGroomerRow[]; dailyByGroomer: Record<string, PayrollDailyRow[]>; itemsByGroomer: Record<string, PayrollItemRow[]>; assistByGroomer?: Record<string, PayrollAssistLine[]>}
   const [payrollReport, setPayrollReport] = useState<PayrollReportData|null>(null)
   // Statements already sent to groomers (their Payroll tab shows these)
-  type PayrollSent = { id: string; groomer_name: string; period_start: string; period_end: string; pay_date: string | null; total_pay: number | string; summary: { appts?: number; revenue?: number; commission?: number; tips?: number; tipShare?: number; assistOut?: number; assistIn?: number } | null; sent_by: string | null; sent_at: string }
+  type PayrollSent = { id: string; groomer_name: string; period_start: string; period_end: string; pay_date: string | null; total_pay: number | string; summary: { appts?: number; revenue?: number; commission?: number; tips?: number; tipShare?: number; hours?: number; hourlyRate?: number; hourlyPay?: number; assistOut?: number; assistIn?: number } | null; sent_by: string | null; sent_at: string }
   const [payrollSent, setPayrollSent] = useState<PayrollSent[]>([])
   const [payrollSendBusy, setPayrollSendBusy] = useState<string | null>(null)
   const [payrollCurrentOpen, setPayrollCurrentOpen] = useState(true)
@@ -2295,6 +2295,23 @@ export default function DeskAdmin() {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([date, v]) => ({ date, appts: v.appts, revenue: v.revenue, tips: v.tips, commission: v.commission, tipShare: v.tipShare }))
 
+      // ── Hourly staff (pay type Hourly + an hourly rate): pay = clocked hours × rate, from the time clock ──
+      const hourlyById: Record<string, { minutes: number; days: { date: string; minutes: number }[] }> = {}
+      try {
+        const tsRes = await fetch(`/api/admin/timesheet?from=${payrollStartDate}&to=${payrollEndDate}&_=${Date.now()}`, { cache: 'no-store' })
+        const ts = await tsRes.json()
+        ;(ts.report || []).forEach((r: any) => {
+          hourlyById[r.staff_id] = { minutes: r.total_minutes || 0, days: (r.days || []).filter((d: any) => d.work_minutes > 0).map((d: any) => ({ date: d.date, minutes: d.work_minutes })) }
+        })
+      } catch { /* time clock unavailable — hourly pay shows as $0 */ }
+      const hourlyRateOf = (m: any) => (m?.pay_type === 'hourly' && Number(m?.hourly_rate) > 0) ? Number(m.hourly_rate) : 0
+      const hourlyFields = (m: any) => {
+        const rate = hourlyRateOf(m)
+        if (!rate) return {}
+        const mins = hourlyById[m.id]?.minutes || 0
+        return { hours: mins / 60, hourlyRate: rate, hourlyPay: Math.round(mins / 60 * rate * 100) / 100, hourlyDays: hourlyById[m.id]?.days || [] }
+      }
+
       // ── Per-groomer totals for the period ──
       const groomersToShow = payrollSelectedGroomer
         ? staff.filter(s => s.name === payrollSelectedGroomer)
@@ -2324,8 +2341,9 @@ export default function DeskAdmin() {
           tipShare: tipShareTotal - helperOut.tip + helperIn.tip,
           commRate: ratesOn(member, lastDay || '9999-12-31').commission,
           tipRate: ratesOn(member, lastDay || '9999-12-31').tip,
+          ...hourlyFields(member),
         }
-      }).filter(g => g.appts > 0 || (g.helperJobs ?? 0) > 0 || payrollSelectedGroomer)
+      }).filter(g => g.appts > 0 || (g.helperJobs ?? 0) > 0 || (g.hourlyPay ?? 0) > 0 || payrollSelectedGroomer)
 
       // ── Per-groomer daily breakdown (for per-groomer PDF detail tables) ──
       const dailyByGroomer: Record<string, PayrollDailyRow[]> = {}
@@ -2471,11 +2489,11 @@ export default function DeskAdmin() {
     csv += 'GROOMER PAY SUMMARY\r\n'
     csv += 'Groomer,Appointments,Revenue,Commission Rate,Commission Earned,Tips Collected,Tip Share Rate,Tip Share Earned,Total Pay\r\n'
     payrollReport.groomers.forEach(g => {
-      csv += `${g.name},${g.appts},$${g.revenue.toFixed(2)},${g.commRate}%,$${g.commission.toFixed(2)},$${g.tips.toFixed(2)},${g.tipRate}%,$${g.tipShare.toFixed(2)},$${(g.commission + g.tipShare).toFixed(2)}\r\n`
+      csv += `${g.name},${g.appts},$${g.revenue.toFixed(2)},${g.commRate}%,$${g.commission.toFixed(2)},$${g.tips.toFixed(2)},${g.tipRate}%,$${g.tipShare.toFixed(2)},$${(g.commission + g.tipShare + (g.hourlyPay || 0)).toFixed(2)}\r\n`
     })
     const gTotalComm = payrollReport.groomers.reduce((s, g) => s + g.commission, 0)
     const gTotalTipShare = payrollReport.groomers.reduce((s, g) => s + g.tipShare, 0)
-    csv += `TOTAL,,,,,,,,$${(gTotalComm + gTotalTipShare).toFixed(2)}\r\n`
+    csv += `TOTAL,,,,,,,,$${(gTotalComm + gTotalTipShare + payrollReport.groomers.reduce((s, g) => s + (g.hourlyPay || 0), 0)).toFixed(2)}\r\n`
 
     const blob = new Blob([csv], { type: 'text/csv' })
     const url = window.URL.createObjectURL(blob)
@@ -2524,7 +2542,8 @@ export default function DeskAdmin() {
       'Tips Collected ($)': g.tips,
       [`Tip Share Rate`]: `${g.tipRate}%`,
       'Tip Share Earned ($)': g.tipShare,
-      'Total Pay ($)': g.commission + g.tipShare,
+      'Hourly Pay ($)': g.hourlyPay || 0,
+      'Total Pay ($)': g.commission + g.tipShare + (g.hourlyPay || 0),
     }))
     // Totals row
     groomerData.push({
@@ -2536,7 +2555,8 @@ export default function DeskAdmin() {
       'Tips Collected ($)': payrollReport.groomers.reduce((s, g) => s + g.tips, 0),
       'Tip Share Rate': '',
       'Tip Share Earned ($)': payrollReport.groomers.reduce((s, g) => s + g.tipShare, 0),
-      'Total Pay ($)': payrollReport.groomers.reduce((s, g) => s + g.commission + g.tipShare, 0),
+      'Hourly Pay ($)': payrollReport.groomers.reduce((s, g) => s + (g.hourlyPay || 0), 0),
+      'Total Pay ($)': payrollReport.groomers.reduce((s, g) => s + g.commission + g.tipShare + (g.hourlyPay || 0), 0),
     })
 
     const wb = XLSX.utils.book_new()
@@ -2647,7 +2667,7 @@ export default function DeskAdmin() {
         return cv.toDataURL('image/png')
       }
 
-      type GRow = { name:string; appts:number; revenue:number; tips:number; commission:number; tipShare:number; commRate:number; tipRate:number }
+      type GRow = { name:string; appts:number; revenue:number; tips:number; commission:number; tipShare:number; commRate:number; tipRate:number; hours?:number; hourlyRate?:number; hourlyPay?:number; hourlyDays?:{date:string;minutes:number}[] }
 
       // Load the branded cover image (public/payroll-cover.jpg) once, as a data URL
       const loadCover = async (): Promise<string | null> => {
@@ -2664,12 +2684,87 @@ export default function DeskAdmin() {
         } catch { return null }
       }
 
-      const buildDoc = (g: GRow, coverUrl: string | null) => {
+      // Simple statement for hourly staff: clocked hours × hourly rate, one row per day worked
+      const buildHourlyDoc = (g: GRow) => {
         const doc = patchCjkText(new jsPDF({ unit: 'pt', format: 'letter' }))
         const W = doc.internal.pageSize.getWidth()
         const H = doc.internal.pageSize.getHeight()
         const M = 48
-        const totalPay = g.commission + g.tipShare
+        const rate = g.hourlyRate || 0
+        const totalPay = g.commission + g.tipShare + (g.hourlyPay || 0)
+        doc.setFillColor(...BLUE); doc.rect(0, 0, W, 96, 'F')
+        doc.setFillColor(...SKY); doc.rect(0, 96, W, 6, 'F')
+        doc.setTextColor(255, 255, 255)
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(24); doc.text('KOKONI', M, 50)
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.text('Pet Grooming Salon', M, 68)
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text('Payroll Statement', W - M, 50, { align: 'right' })
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...LIGHT)
+        doc.text(`${fmtDate(payrollStartDate)} – ${fmtDate(payrollEndDate)}`, W - M, 64, { align: 'right' })
+        if (payrollPayDate) { doc.setFontSize(9); doc.text(`Pay date: ${fmtDate(payrollPayDate)}`, W - M, 80, { align: 'right' }) }
+        let y = 132
+        doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.text(g.name, M, y)
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...GREY)
+        doc.text(`Pay period: ${payrollStartDate} to ${payrollEndDate}${payrollPayDate ? `   ·   Pay date: ${payrollPayDate}` : ''}`, M, y + 16)
+        const chipW = 190, chipH = 56, chipX = W - M - chipW, chipY = y - 18
+        doc.setFillColor(...LIGHT); doc.roundedRect(chipX, chipY, chipW, chipH, 8, 8, 'F')
+        doc.setTextColor(...BLUE); doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
+        doc.text('TOTAL PAY THIS PERIOD', chipX + chipW / 2, chipY + 20, { align: 'center' })
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.text(money(totalPay), chipX + chipW / 2, chipY + 44, { align: 'center' })
+        y = 196
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...INK); doc.text('Pay Summary', M, y)
+        y += 12
+        const rowH = 24, tableW = W - M * 2
+        const rows: [string, string][] = [['Hours worked (time clock)', (g.hours || 0).toFixed(2)], ['Hourly rate', money(rate)], ['Hourly pay', money(g.hourlyPay || 0)]]
+        if (g.commission + g.tipShare > 0) rows.push(['Commission + tip share', money(g.commission + g.tipShare)])
+        rows.forEach((r, i) => {
+          const ry = y + i * rowH
+          if (i % 2 === 0) { doc.setFillColor(247, 250, 254); doc.rect(M, ry, tableW, rowH, 'F') }
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...INK); doc.text(r[0], M + 12, ry + 16)
+          doc.setFont('helvetica', 'bold'); doc.text(r[1], W - M - 12, ry + 16, { align: 'right' })
+        })
+        let dy = y + rows.length * rowH
+        doc.setFillColor(...BLUE); doc.rect(M, dy, tableW, rowH + 4, 'F')
+        doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(11)
+        doc.text('TOTAL PAY', M + 12, dy + 17); doc.text(money(totalPay), W - M - 12, dy + 17, { align: 'right' })
+        dy += rowH + 36
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...INK); doc.text('Daily Hours', M, dy)
+        dy += 14
+        const header = (hy: number) => {
+          doc.setFillColor(...SKY); doc.rect(M, hy, tableW, 22, 'F')
+          doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(9)
+          doc.text('Date', M + 8, hy + 15); doc.text('Hours', W - M - 120, hy + 15, { align: 'right' }); doc.text('Pay', W - M - 8, hy + 15, { align: 'right' })
+          return hy + 22
+        }
+        dy = header(dy)
+        const days = g.hourlyDays || []
+        days.forEach((d, i) => {
+          if (dy > H - 70) { doc.addPage(); dy = header(M) }
+          if (i % 2 === 1) { doc.setFillColor(247, 250, 254); doc.rect(M, dy, tableW, 22, 'F') }
+          doc.setTextColor(...INK); doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5)
+          doc.text(fmtDate(d.date), M + 8, dy + 15)
+          doc.text((d.minutes / 60).toFixed(2), W - M - 120, dy + 15, { align: 'right' })
+          doc.text(money(d.minutes / 60 * rate), W - M - 8, dy + 15, { align: 'right' })
+          dy += 22
+        })
+        if (days.length === 0) { doc.setTextColor(...GREY); doc.setFont('helvetica', 'italic'); doc.setFontSize(9); doc.text('No clocked hours in this period.', M + 8, dy + 14) }
+        const pageCount = doc.getNumberOfPages()
+        for (let p = 1; p <= pageCount; p++) {
+          doc.setPage(p)
+          doc.setDrawColor(...LINE); doc.setLineWidth(0.5); doc.line(M, H - 42, W - M, H - 42)
+          doc.setTextColor(...GREY); doc.setFont('helvetica', 'normal'); doc.setFontSize(8)
+          doc.text('Kokoni Pet Grooming Salon  ·  Every cut, made with care.', M, H - 28)
+          doc.text(`Generated ${new Date().toLocaleDateString()}  ·  Page ${p} of ${pageCount}`, W - M, H - 28, { align: 'right' })
+        }
+        return doc
+      }
+
+      const buildDoc = (g: GRow, coverUrl: string | null) => {
+        if (g.hourlyPay != null) return buildHourlyDoc(g)
+        const doc = patchCjkText(new jsPDF({ unit: 'pt', format: 'letter' }))
+        const W = doc.internal.pageSize.getWidth()
+        const H = doc.internal.pageSize.getHeight()
+        const M = 48
+        const totalPay = g.commission + g.tipShare + (g.hourlyPay || 0)
         const custTipRate = g.revenue > 0 ? (g.tips / g.revenue) * 100 : 0
         const hasCover = !!coverUrl
 
@@ -2940,7 +3035,7 @@ export default function DeskAdmin() {
         return doc
       }
 
-      const groomersWithData = payrollReport.groomers.filter(g => g.appts > 0 || (g.helperJobs ?? 0) > 0 || payrollSelectedGroomer)
+      const groomersWithData = payrollReport.groomers.filter(g => g.appts > 0 || (g.helperJobs ?? 0) > 0 || (g.hourlyPay ?? 0) > 0 || payrollSelectedGroomer)
       if (!only && groomersWithData.length === 0) { alert('No groomer data to export.'); return }
 
       const coverUrl = await loadCover()
@@ -2961,6 +3056,7 @@ export default function DeskAdmin() {
         const summary = {
           appts: g.appts, revenue: g.revenue, commission: g.commission, tips: g.tips, tipShare: g.tipShare,
           commRate: g.commRate, tipRate: g.tipRate,
+          hours: g.hours, hourlyRate: g.hourlyRate, hourlyPay: g.hourlyPay,
           assistOut: assistAll.filter(l => l.kind === 'by').reduce((t, l) => t + l.amount, 0),
           assistIn: assistAll.filter(l => l.kind === 'for').reduce((t, l) => t + l.amount, 0),
         }
@@ -2971,7 +3067,7 @@ export default function DeskAdmin() {
         fd.append('period_start', payrollStartDate)
         fd.append('period_end', payrollEndDate)
         fd.append('pay_date', payrollPayDate || '')
-        fd.append('total_pay', String(Math.round((g.commission + g.tipShare) * 100) / 100))
+        fd.append('total_pay', String(Math.round((g.commission + g.tipShare + (g.hourlyPay || 0)) * 100) / 100))
         fd.append('summary', JSON.stringify(summary))
         fd.append('file', doc.output('blob'), `payroll-${safe(g.name)}-${payrollStartDate}-to-${payrollEndDate}.pdf`)
         const res = await fetch('/api/admin/payroll-statements', { method: 'POST', headers: { 'x-actor-name': encodeURIComponent(sentBy) }, body: fd })
@@ -8359,7 +8455,7 @@ export default function DeskAdmin() {
                       {(() => {
                         const fdl = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
                         const paidCount = payrollReport.groomers.filter(g => payrollSent.some(x => x.groomer_name === g.name && x.period_start === payrollStartDate && x.period_end === payrollEndDate)).length
-                        const total = payrollReport.groomers.reduce((t, g) => t + g.commission + g.tipShare, 0)
+                        const total = payrollReport.groomers.reduce((t, g) => t + g.commission + g.tipShare + (g.hourlyPay || 0), 0)
                         return (
                           <button onClick={() => setPayrollCurrentOpen(o => !o)} className="w-full flex items-center justify-between gap-3 text-left">
                             <div>
@@ -8385,7 +8481,7 @@ export default function DeskAdmin() {
                               <div>
                                 <span className="text-gray-400 text-xs mr-2">{payDateOpen[`grm:${g.name}`] ? '▲' : '▼'}</span>
                                 <span className="font-bold text-gray-800">{g.name}</span>
-                                <span className="text-xs text-gray-500 ml-2">{g.appts} appointment{g.appts !== 1 ? 's' : ''}</span>
+                                <span className="text-xs text-gray-500 ml-2">{g.hourlyPay != null ? `${(g.hours || 0).toFixed(2)} hrs` : `${g.appts} appointment${g.appts !== 1 ? 's' : ''}`}</span>
                               </div>
                               <div className="flex items-center gap-4">
                                 {(() => {
@@ -8410,12 +8506,29 @@ export default function DeskAdmin() {
                                 })()}
                                 <div className="text-right">
                                   <p className="text-xs text-gray-400">Total pay</p>
-                                  <p className="text-lg font-bold text-purple-700">${(g.commission + g.tipShare).toFixed(2)}</p>
+                                  <p className="text-lg font-bold text-purple-700">${(g.commission + g.tipShare + (g.hourlyPay || 0)).toFixed(2)}</p>
                                 </div>
                               </div>
                             </div>
                             {payDateOpen[`grm:${g.name}`] && (<>
-                            <div className="px-4 py-3 grid grid-cols-2 gap-4">
+                            {g.hourlyPay != null && (
+                              <div className="px-4 py-3">
+                                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Hourly Pay 時薪</p>
+                                <p className="text-2xl font-bold text-sky-700">${(g.hourlyPay || 0).toFixed(2)}</p>
+                                <p className="text-xs text-gray-400 mt-0.5">{(g.hours || 0).toFixed(2)} hrs × ${(g.hourlyRate || 0).toFixed(2)}/hr (time clock)</p>
+                                {(g.hourlyDays || []).length > 0 && (
+                                  <table className="w-full text-xs mt-3">
+                                    <thead><tr className="border-b border-gray-200 text-gray-500"><th className="text-left font-semibold pb-1.5">Date</th><th className="text-right font-semibold pb-1.5">Hours</th><th className="text-right font-semibold pb-1.5">Pay</th></tr></thead>
+                                    <tbody className="divide-y divide-gray-100">
+                                      {(g.hourlyDays || []).map(d => (
+                                        <tr key={d.date}><td className="py-1.5">{new Date(d.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</td><td className="py-1.5 text-right">{(d.minutes / 60).toFixed(2)}</td><td className="py-1.5 text-right">${(d.minutes / 60 * (g.hourlyRate || 0)).toFixed(2)}</td></tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                )}
+                              </div>
+                            )}
+                            <div className={`px-4 py-3 grid grid-cols-2 gap-4 ${g.hourlyPay != null && g.commission + g.tipShare === 0 ? 'hidden' : ''}`}>
                               <div>
                                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Commission</p>
                                 <p className="text-2xl font-bold text-sky-700">${g.commission.toFixed(2)}</p>
@@ -8496,7 +8609,7 @@ export default function DeskAdmin() {
                         <div className="mt-4 p-4 bg-purple-50 border border-purple-200 rounded-xl flex items-center justify-between">
                           <span className="text-sm font-bold text-purple-800">Total Payroll for Period</span>
                           <span className="text-2xl font-bold text-purple-700">
-                            ${payrollReport.groomers.reduce((s, g) => s + g.commission + g.tipShare, 0).toFixed(2)}
+                            ${payrollReport.groomers.reduce((s, g) => s + g.commission + g.tipShare + (g.hourlyPay || 0), 0).toFixed(2)}
                           </span>
                         </div>
                       )}
@@ -8549,7 +8662,7 @@ export default function DeskAdmin() {
                                   </p>
                                   {r.summary && (
                                     <p className="text-xs text-gray-500 mt-0.5">
-                                      {r.summary.appts ?? 0} appts · Commission ${Number(r.summary.commission || 0).toFixed(2)} · Tip share ${Number(r.summary.tipShare || 0).toFixed(2)}
+                                      {r.summary.appts ?? 0} appts · Commission ${Number(r.summary.commission || 0).toFixed(2)} · Tip share ${Number(r.summary.tipShare || 0).toFixed(2)}{r.summary.hourlyPay ? ` · Hourly ${Number(r.summary.hours || 0).toFixed(2)} hrs $${Number(r.summary.hourlyPay).toFixed(2)}` : ''}
                                       {Number(r.summary.assistOut || 0) > 0 && <span className="text-red-500"> · Assist −${Number(r.summary.assistOut).toFixed(2)}</span>}
                                       {Number(r.summary.assistIn || 0) > 0 && <span className="text-emerald-600"> · Assist +${Number(r.summary.assistIn).toFixed(2)}</span>}
                                     </p>
