@@ -744,7 +744,7 @@ export default function SettingsPage() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Delete this staff member? This action cannot be undone.')) return
+    if (!confirm('Permanently DELETE this staff member? This cannot be undone.\n\nIf they quit, use the Active / Off button instead — it keeps their info and history.')) return
     setSavingButton('delete_' + id)
     try {
       const res = await fetch(`/api/admin/staff/${id}`, { method: 'DELETE' })
@@ -756,6 +756,30 @@ export default function SettingsPage() {
       setSavingButton('delete_done_' + id)
       setTimeout(() => { setSavingButton(null); setSavingMessage(null) }, 2000)
       setSavingMessage({ type: 'success', text: '✅ Staff member deleted!' })
+    } catch (err) {
+      setSavingButton(null)
+      setSavingMessage({ type: 'error', text: `❌ Error: ${err instanceof Error ? err.message : 'Unknown error'}` })
+      setTimeout(() => setSavingMessage(null), 5000)
+    }
+  }
+
+  // Turn a staff member off (quit / on leave) without deleting anything — keeps their history,
+  // pay rates and past payroll. Inactive staff drop off the booking schedule and timesheet.
+  const handleToggleActive = async (member: StaffMember) => {
+    const next = !member.is_active
+    const who = member.first_name || member.name
+    if (!confirm(next ? `Turn ${who} back on?` : `Turn ${who} off? Their info and history are kept, but they won't be scheduled or bookable. You can turn them back on anytime.`)) return
+    setSavingButton('active_' + member.id)
+    try {
+      const res = await fetch(`/api/admin/staff/${member.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_active: next }) })
+      if (!res.ok) {
+        const error = await res.json().catch(() => ({}))
+        throw new Error(error.error || `Failed to update staff: ${res.statusText}`)
+      }
+      await loadStaff()
+      setSavingButton(null)
+      setSavingMessage({ type: 'success', text: next ? `✅ ${who} is active again` : `✅ ${who} turned off (info kept)` })
+      setTimeout(() => setSavingMessage(null), 3000)
     } catch (err) {
       setSavingButton(null)
       setSavingMessage({ type: 'error', text: `❌ Error: ${err instanceof Error ? err.message : 'Unknown error'}` })
@@ -1600,7 +1624,7 @@ export default function SettingsPage() {
                       : null
 
                     return (
-                      <div key={member.id} className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                      <div key={member.id} className={`rounded-2xl border overflow-hidden ${member.is_active ? 'bg-white border-gray-200' : 'bg-gray-50 border-gray-200 opacity-60'}`}>
                         {/* Collapsed row — click to expand */}
                         <div
                           className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-gray-50 transition-colors"
@@ -1609,11 +1633,17 @@ export default function SettingsPage() {
                           <div className="flex items-center gap-3">
                             <span className="text-sm text-gray-400">{isExpanded ? '▲' : '▼'}</span>
                             <div>
-                              <p className="font-semibold text-gray-800">{displayName}</p>
+                              <p className="font-semibold text-gray-800">{displayName}{!member.is_active && <span className="ml-2 text-[10px] font-bold uppercase tracking-wide bg-gray-200 text-gray-600 px-2 py-0.5 rounded-full">Inactive 停用</span>}</p>
                               <p className="text-xs text-gray-400 capitalize">{member.role.replace('_', ' ')}</p>
                             </div>
                           </div>
                           <div className="flex gap-2" onClick={e => e.stopPropagation()}>
+                            <button onClick={() => handleToggleActive(member)}
+                              disabled={savingButton === 'active_' + member.id}
+                              title={member.is_active ? 'Turn off (keeps their info)' : 'Turn back on'}
+                              className={`text-xs font-semibold px-3 py-1 rounded-lg disabled:opacity-50 ${member.is_active ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100' : 'text-gray-600 bg-gray-200 hover:bg-gray-300'}`}>
+                              {savingButton === 'active_' + member.id ? '⏳...' : member.is_active ? '● Active' : '○ Off'}
+                            </button>
                             <button onClick={() => handleEdit(member)}
                               className="text-xs font-semibold text-sky-600 hover:bg-sky-100 px-3 py-1 rounded-lg">
                               ✏️ Edit
