@@ -11,6 +11,7 @@ import RetailSell from '@/components/RetailSell'
 import { readAuthRaw, clearAuth } from '@/lib/authStorage'
 import { commissionableAmount, ratesOn, helperCut, stackedCoupons, restoreCoupons, promoCouponFor, type RateHistoryRow } from '@/lib/commission'
 import { sameStaff, canonicalStaffName } from '@/lib/staff-name'
+import BirthdayPicker from '@/components/BirthdayPicker'
 import { staffWorksOn } from '@/lib/bookable-date'
 
 
@@ -125,7 +126,7 @@ type ClientRecord = {
   sms_consent?: boolean | null
   sms_consent_at?: string | null
   review_opt_out?: boolean | null
-  pets: { id: string; name: string; breed: string | null; weight: string | null; vaccine_status: string; vaccine_expiry: string | null; photo_url: string | null; tags?: { id: string; name: string; color: string }[] }[]
+  pets: { id: string; name: string; breed: string | null; weight: string | null; vaccine_status: string; vaccine_expiry: string | null; photo_url: string | null; birthday?: string | null; tags?: { id: string; name: string; color: string }[] }[]
   appointments: { id: string; appointment_date: string; appointment_time: string; service: string; status: string; pet_id: string | null; assigned_groomer: string | null; assigned_bather: string | null; payment_amount: string | null; payment_method: string | null; tip_amount?: string | null; created_at?: string | null; confirmed_at?: string | null; checked_in_at?: string | null; grooming_started_at?: string | null; grooming_finished_at?: string | null; checked_out_at?: string | null; notes?: string | null; notes_english?: string | null; notes_chinese?: string | null; notes_list?: { id: string; text: string; author: string; created_at: string; notes_english?: string | null; notes_chinese?: string | null; is_addon?: boolean }[] | null; health_check?: any | null; grooming_quality?: any | null; health_check_completed_at?: string | null; grooming_quality_completed_at?: string | null }[]
   authorized_pickups: { id: string; name: string; relationship: string | null }[]
 }
@@ -919,6 +920,35 @@ export default function DeskAdmin() {
   const [editingWeightValue, setEditingWeightValue] = useState('')
   const [customWeightText, setCustomWeightText] = useState('')
   const [savingWeightId, setSavingWeightId] = useState<string | null>(null)
+  // Pet birthday (Pet Parents card) — view + edit
+  const [editingBirthdayId, setEditingBirthdayId] = useState<string | null>(null)
+  const [editingBirthdayValue, setEditingBirthdayValue] = useState('')
+  const [savingBirthdayId, setSavingBirthdayId] = useState<string | null>(null)
+  const updatePetBirthday = async (petId: string, birthday: string, clientPhone: string) => {
+    setSavingBirthdayId(petId)
+    try {
+      const res = await fetch(`/api/admin/pets/${petId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ birthday: birthday || null }) })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data.error) throw new Error(data.error || res.statusText)
+      setClients(prev => prev.map(c => c.phone === clientPhone ? { ...c, pets: c.pets.map(p => p.id === petId ? { ...p, birthday: birthday || null } : p) } : c))
+      setEditingBirthdayId(null)
+    } catch (e) {
+      alert(`Could not save birthday: ${e instanceof Error ? e.message : 'error'}`)
+    } finally {
+      setSavingBirthdayId(null)
+    }
+  }
+  // "2000-03-15" → "Mar 15" (2000 = year unknown); with a real year → "Mar 15, 2020 · 6 yrs"
+  const fmtPetBirthday = (b?: string | null) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(b || '')
+    if (!m) return ''
+    const label = new Date(2000, parseInt(m[2], 10) - 1, parseInt(m[3], 10)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    if (m[1] === '2000') return label
+    const now = new Date(), y = parseInt(m[1], 10)
+    let age = now.getFullYear() - y
+    if (now.getMonth() + 1 < parseInt(m[2], 10) || (now.getMonth() + 1 === parseInt(m[2], 10) && now.getDate() < parseInt(m[3], 10))) age--
+    return `${label}, ${y} · ${age < 1 ? 'under 1 yr' : `${age} yr${age === 1 ? '' : 's'}`}`
+  }
   const [editingApptWeight, setEditingApptWeight] = useState(false)
   const [apptWeightDraft, setApptWeightDraft] = useState('')
   const [savingNameId, setSavingNameId] = useState<string | null>(null)
@@ -4258,6 +4288,32 @@ export default function DeskAdmin() {
                 )}
                 <span className={`ml-auto text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLORS[detailAppt.status]??'bg-gray-100 text-gray-500'}`}>{detailAppt.status}</span>
               </div>
+              {/* Dogs booked together (same group_id): each is its own appointment, so switch
+                  between them here to assign each dog its own groomer. */}
+              {detailAppt.group_id && (() => {
+                const seen = new Set<string>()
+                const sibs = [...appointments, ...calendarAppts, ...calDayAppts].filter(a => {
+                  if (a.id === detailAppt.id || a.group_id !== detailAppt.group_id || a.appointment_date !== detailAppt.appointment_date || seen.has(a.id)) return false
+                  seen.add(a.id); return true
+                })
+                if (sibs.length === 0) return null
+                return (
+                  <div className="mt-3">
+                    <p className="text-[11px] font-semibold text-gray-500 mb-1">🐾 Booked together 一起預約 — tap a dog to assign its own groomer 點選狗狗可分別指派美容師</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[detailAppt, ...sibs].map(d => {
+                        const cur = d.id === detailAppt.id
+                        return (
+                          <button key={d.id} onClick={cur ? undefined : () => openApptDetail(d)} disabled={cur}
+                            className={`text-xs px-2.5 py-1 rounded-full border font-semibold ${cur ? 'bg-sky-600 text-white border-sky-600' : 'bg-white text-sky-700 border-sky-300 hover:bg-sky-50'}`}>
+                            {d.pets?.name ?? 'Pet'} · ✂️ {d.assigned_groomer ? d.assigned_groomer.split(' ')[0] : '—'}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })()}
             </div>
 
             {/* Tabs */}
@@ -7749,6 +7805,28 @@ export default function DeskAdmin() {
                                                 <button onClick={() => { setEditingWeightId(pet.id); setEditingWeightValue(pet.weight && WEIGHT_OPTIONS.includes(pet.weight) ? pet.weight : pet.weight ? '__custom__' : ''); setCustomWeightText(pet.weight && !WEIGHT_OPTIONS.includes(pet.weight) ? pet.weight : '') }}
                                                   className="flex items-center gap-1 text-xs text-gray-500 hover:text-sky-600 group">
                                                   <span>{pet.weight || <span className="text-gray-300 italic">set weight</span>}</span>
+                                                  <span className="opacity-0 group-hover:opacity-100 text-gray-400 ml-0.5">✏️</span>
+                                                </button>
+                                              )}
+                                            </div>
+
+                                            {/* Birthday (editable) */}
+                                            <div className="flex items-center gap-1 mt-1">
+                                              <span className="text-xs text-gray-400">🎂</span>
+                                              {editingBirthdayId === pet.id ? (
+                                                <div className="flex items-center gap-1 flex-wrap">
+                                                  <div className="w-64"><BirthdayPicker value={editingBirthdayValue} onChange={setEditingBirthdayValue} /></div>
+                                                  <button onClick={() => updatePetBirthday(pet.id, editingBirthdayValue, client.phone)}
+                                                    disabled={savingBirthdayId === pet.id}
+                                                    className="text-xs bg-sky-600 text-white px-2 py-0.5 rounded-lg disabled:opacity-40">
+                                                    {savingBirthdayId === pet.id ? '…' : 'Save'}
+                                                  </button>
+                                                  <button onClick={() => setEditingBirthdayId(null)} className="text-xs text-gray-400 hover:text-gray-600">✕</button>
+                                                </div>
+                                              ) : (
+                                                <button onClick={() => { setEditingBirthdayId(pet.id); setEditingBirthdayValue(pet.birthday || '') }}
+                                                  className="flex items-center gap-1 text-xs text-gray-500 hover:text-sky-600 group">
+                                                  <span>{pet.birthday ? fmtPetBirthday(pet.birthday) : <span className="text-gray-300 italic">set birthday</span>}</span>
                                                   <span className="opacity-0 group-hover:opacity-100 text-gray-400 ml-0.5">✏️</span>
                                                 </button>
                                               )}
