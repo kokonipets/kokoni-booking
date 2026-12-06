@@ -4368,7 +4368,9 @@ export default function DeskAdmin() {
                       const apptDate = detailAppt.appointment_date
                       // Admin accounts are dashboard-only logins, not assignable groomers/bathers.
                       const activeStaff = staff.filter(s => s.is_active && s.role !== 'admin')
-                      const isOff = (s: StaffMember) => {
+                      const isOff = (s: StaffMember | undefined) => {
+                        // Groomer may not be in the active list (e.g. switched to Off) — don't crash.
+                        if (!s) return false
                         if (s.days_off?.includes(apptDate)) return true
                         // Store is closed this day of the week — nobody's actually working,
                         // regardless of what's saved in days_off / work_hours.
@@ -4407,8 +4409,8 @@ export default function DeskAdmin() {
                       )
 
                       const offWarnings = [
-                        detailGroomer && isOff(activeStaff.find(s => s.name === detailGroomer)!) ? `✂️ ${firstName(detailGroomer)} is off that day` : null,
-                        detailBather  && isOff(activeStaff.find(s => s.name === detailBather)!)  ? `🛁 ${firstName(detailBather)} is off that day`  : null,
+                        detailGroomer && isOff(activeStaff.find(s => s.name === detailGroomer)) ? `✂️ ${firstName(detailGroomer)} is off that day` : null,
+                        detailBather  && isOff(activeStaff.find(s => s.name === detailBather))  ? `🛁 ${firstName(detailBather)} is off that day`  : null,
                       ].filter(Boolean)
 
                       return (
