@@ -320,9 +320,9 @@ function CheckoutModal({
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-      <div className="relative bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+      <div className="relative bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-md shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col">
         {/* Header */}
-        <div className="bg-gradient-to-r from-violet-600 to-violet-700 px-6 py-4 flex items-center gap-4">
+        <div className="bg-gradient-to-r from-violet-600 to-violet-700 px-6 py-4 flex items-center gap-4 flex-shrink-0">
           {appt.pets?.photo_url
             ? <img src={appt.pets.photo_url} className="w-14 h-14 rounded-2xl object-cover flex-shrink-0 border-2 border-white/30" alt="" />
             : <div className="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center text-3xl flex-shrink-0">🐶</div>}
@@ -334,7 +334,7 @@ function CheckoutModal({
           <button onClick={onClose} className="text-white/60 hover:text-white text-2xl leading-none">✕</button>
         </div>
 
-        <div className="px-6 py-5 space-y-5">
+        <div className="px-6 py-5 space-y-5 overflow-y-auto overscroll-contain">
           {/* Payment method */}
           <div>
             <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Payment Method</p>
@@ -619,7 +619,7 @@ function GroupCheckoutModal({
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-      <div className="relative bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-md shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div className="relative bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-md shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col">
         {/* Header */}
         <div className="bg-gradient-to-r from-violet-600 to-violet-700 px-6 py-4 flex items-center gap-4 flex-shrink-0">
           <div className="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center text-3xl flex-shrink-0">🐾</div>
@@ -630,7 +630,7 @@ function GroupCheckoutModal({
           <button onClick={onClose} className="text-white/60 hover:text-white text-2xl leading-none">✕</button>
         </div>
 
-        <div className="px-6 py-5 space-y-5 overflow-y-auto">
+        <div className="px-6 py-5 space-y-5 overflow-y-auto overscroll-contain">
           {/* Payment method */}
           <div>
             <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Payment Method</p>

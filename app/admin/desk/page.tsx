@@ -6014,7 +6014,7 @@ export default function DeskAdmin() {
       </div>}
 
       {/* ── Main content ──────────────────────────────────────────────────── */}
-      <div className={`${isBookMode ? '' : 'md:ml-72'} flex-1 flex flex-col min-h-screen`}>
+      <div className={`${isBookMode ? '' : 'md:ml-72'} flex-1 min-w-0 flex flex-col min-h-screen`}>
         {/* Top bar */}
         <div className="bg-white border-b border-gray-200 px-4 md:px-6 flex items-center justify-between sticky top-0 z-30" style={{paddingTop: 'calc(env(safe-area-inset-top) + 12px)', paddingBottom: '12px'}}>
           <div className="flex items-center gap-3">
@@ -10053,7 +10053,7 @@ export default function DeskAdmin() {
                     <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
                       <div className="px-5 py-4 border-b border-gray-100 bg-gray-50 flex items-center justify-between gap-3 flex-wrap">
                         <h3 className="font-bold text-gray-800">📋 Groomer Report</h3>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <select
                             value={activePerfGroomer}
                             onChange={e => setPerfGroomer(e.target.value)}
@@ -10157,7 +10157,7 @@ export default function DeskAdmin() {
                                 <div key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                                   <div className="flex items-baseline gap-3 min-w-0">
                                     <span className="text-xs text-gray-400 w-16 shrink-0">{tStr}</span>
-                                    <span className="truncate">
+                                    <span className="truncate min-w-0">
                                       <span className="font-semibold text-gray-700">{a.pets?.name ?? 'Pet'}{a.is_new_client && ' ⭐'}</span>
                                       <span className="text-gray-400 text-xs ml-1.5">{serviceMap[a.service] ?? a.service}</span>
                                       {assistInfo(a) && <span className="ml-1.5">{assistTag(a)}</span>}
@@ -10182,7 +10182,7 @@ export default function DeskAdmin() {
                             <div className="divide-y divide-gray-100">
                               {perfAssistJobsIn.map(a => (
                                 <div key={a.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                                  <span className="truncate">
+                                  <span className="truncate min-w-0">
                                     <span className="text-xs text-gray-400 mr-2">{a.appointment_date}</span>
                                     <span className="font-semibold text-gray-700">{a.pets?.name ?? 'Pet'}</span>
                                     <span className="text-gray-400 text-xs ml-1.5">for {firstName(a.assigned_groomer)} · {assistInfo(a)?.terms}</span>
@@ -10226,8 +10226,8 @@ export default function DeskAdmin() {
                           <>
                             <div className="flex items-end gap-1.5 h-44">
                               {monthlyRevenue.map((v, i) => (
-                                <div key={i} className="flex-1 flex flex-col items-center justify-end h-full">
-                                  <span className="text-[9px] font-semibold text-gray-400 mb-1 leading-none">{v > 0 ? `$${Math.round(v)}` : ''}</span>
+                                <div key={i} className="flex-1 min-w-0 flex flex-col items-center justify-end h-full">
+                                  <span className="text-[9px] font-semibold text-gray-400 mb-1 leading-none">{v > 0 ? (v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${Math.round(v)}`) : ''}</span>
                                   <div
                                     className={`w-full rounded-t-md transition-all ${i === bestMonthIdx ? 'bg-sky-600' : 'bg-sky-400'} hover:bg-sky-700`}
                                     style={{ height: `${v > 0 ? Math.max((v / monthlyMax) * 88, 2) : 0}%` }}
@@ -10238,7 +10238,7 @@ export default function DeskAdmin() {
                             </div>
                             <div className="flex gap-1.5 mt-1.5">
                               {MONTH_LABELS.map((m, i) => (
-                                <span key={i} className={`flex-1 text-center text-[10px] ${i === bestMonthIdx ? 'text-sky-600 font-bold' : 'text-gray-400'}`}>{m}</span>
+                                <span key={i} className={`flex-1 min-w-0 text-center text-[10px] ${i === bestMonthIdx ? 'text-sky-600 font-bold' : 'text-gray-400'}`}>{m}</span>
                               ))}
                             </div>
                           </>
@@ -10276,7 +10276,7 @@ export default function DeskAdmin() {
                               {monthlyTips.map((v, i) => {
                                 const rate = monthlyTipBase[i] > 0 ? (v / monthlyTipBase[i]) * 100 : 0
                                 return (
-                                  <div key={i} className="flex-1 flex flex-col items-center justify-end h-full">
+                                  <div key={i} className="flex-1 min-w-0 flex flex-col items-center justify-end h-full">
                                     <span className="text-[9px] font-semibold text-emerald-500 mb-1 leading-none">{v > 0 ? `${rate.toFixed(0)}%` : ''}</span>
                                     <div
                                       className={`w-full rounded-t-md transition-all ${i === bestTipMonthIdx ? 'bg-emerald-600' : 'bg-emerald-400'} hover:bg-emerald-700`}
@@ -10289,7 +10289,7 @@ export default function DeskAdmin() {
                             </div>
                             <div className="flex gap-1.5 mt-1.5">
                               {MONTH_LABELS.map((m, i) => (
-                                <span key={i} className={`flex-1 text-center text-[10px] ${i === bestTipMonthIdx ? 'text-emerald-600 font-bold' : 'text-gray-400'}`}>{m}</span>
+                                <span key={i} className={`flex-1 min-w-0 text-center text-[10px] ${i === bestTipMonthIdx ? 'text-emerald-600 font-bold' : 'text-gray-400'}`}>{m}</span>
                               ))}
                             </div>
                             <p className="text-[11px] text-gray-400 mt-3">Bars show monthly tips; the % above each bar is tips ÷ paid revenue for that month.</p>
