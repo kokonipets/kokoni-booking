@@ -32,15 +32,24 @@ export async function GET(req: Request) {
   toDate.setUTCDate(toDate.getUTCDate() + 2)
   const toISO = toDate.toISOString()
 
-  let punchQ = sb
-    .from('time_punches')
-    .select('staff_id, action, punched_at')
-    .gte('punched_at', fromISO)
-    .lt('punched_at', toISO)
-    .order('punched_at', { ascending: true })
-  if (staffIdFilter) punchQ = punchQ.eq('staff_id', staffIdFilter)
-  const { data: punches, error: pErr } = await punchQ
-  if (pErr) return NextResponse.json({ error: pErr.message }, { status: 500 })
+  // Page through all punches: Supabase silently caps a single select at 1000 rows,
+  // which dropped clock-outs and made shifts look like they never ended (e.g. 24h days).
+  const punches: { staff_id: string; action: string; punched_at: string }[] = []
+  for (let offset = 0; ; offset += 1000) {
+    let punchQ = sb
+      .from('time_punches')
+      .select('staff_id, action, punched_at')
+      .gte('punched_at', fromISO)
+      .lt('punched_at', toISO)
+      .order('punched_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(offset, offset + 999)
+    if (staffIdFilter) punchQ = punchQ.eq('staff_id', staffIdFilter)
+    const { data: page, error: pErr } = await punchQ
+    if (pErr) return NextResponse.json({ error: pErr.message }, { status: 500 })
+    punches.push(...(page ?? []))
+    if (!page || page.length < 1000) break
+  }
 
   // Group punches by staff
   const byStaff = new Map<string, { action: string; punched_at: string }[]>()

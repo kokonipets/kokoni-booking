@@ -12,6 +12,7 @@ import { readAuthRaw, clearAuth } from '@/lib/authStorage'
 import { commissionableAmount, ratesOn, helperCut, stackedCoupons, restoreCoupons, promoCouponFor, type RateHistoryRow } from '@/lib/commission'
 import { sameStaff, canonicalStaffName } from '@/lib/staff-name'
 import BirthdayPicker from '@/components/BirthdayPicker'
+import HourlyWeeklyPayroll from '@/components/HourlyWeeklyPayroll'
 import { staffWorksOn } from '@/lib/bookable-date'
 
 
@@ -2343,9 +2344,10 @@ export default function DeskAdmin() {
       }
 
       // ── Per-groomer totals for the period ──
-      const groomersToShow = payrollSelectedGroomer
+      // Hourly staff (e.g. Amber) are paid weekly in their own section above — keep them out of this bi-weekly report.
+      const groomersToShow = (payrollSelectedGroomer
         ? staff.filter(s => s.name === payrollSelectedGroomer)
-        : staff
+        : staff).filter(s => !hourlyRateOf(s))
 
       const groomers = groomersToShow.map(member => {
         const memberAppts = appts.filter((a: any) => sameStaff(a.assigned_groomer, member.name))
@@ -8391,6 +8393,7 @@ export default function DeskAdmin() {
           {/* ── PAYROLL ───────────────────────────────────────────────────── */}
           {tab === 'payroll' && (
             <div className="space-y-6">
+              <HourlyWeeklyPayroll />
               {/* Filters */}
               <div className="bg-white rounded-2xl border border-gray-200 p-6">
                 <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
@@ -8485,7 +8488,7 @@ export default function DeskAdmin() {
                       {staff.filter(s => s.role === 'groomer' || s.role === 'Groomer').map(s => (
                         <option key={s.id} value={s.name}>{s.name}</option>
                       ))}
-                      {staff.filter(s => s.role !== 'groomer' && s.role !== 'Groomer' && s.role !== 'admin').map(s => (
+                      {staff.filter(s => s.role !== 'groomer' && s.role !== 'Groomer' && s.role !== 'admin' && !((s as any).pay_type === 'hourly' && Number((s as any).hourly_rate) > 0)).map(s => (
                         <option key={s.id} value={s.name}>{s.name} ({s.role})</option>
                       ))}
                     </select>
