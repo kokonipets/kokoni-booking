@@ -116,7 +116,7 @@ export async function GET(req: NextRequest) {
   const { data: petsRaw, error: petsError } = await fetchAllRows<Record<string, unknown>>((from, to) => {
     let q = supabase
       .from('pets')
-      .select('id, name, breed, weight, vaccine_status, vaccine_expiry, photo_url, client_phone, pet_tags ( tags ( id, name, color ) )')
+      .select('id, name, breed, weight, vaccine_status, vaccine_expiry, photo_url, birthday, client_phone, pet_tags ( tags ( id, name, color ) )')
       .order('id', { ascending: true })
       .range(from, to)
     if (phoneFilter) q = q.in('client_phone', childPhones)

@@ -423,12 +423,10 @@ function CheckoutModal({
                   className="px-3 text-gray-300 hover:text-gray-500 text-lg">✕</button>
               )}
             </div>
-            {parseFloat(tip) > 0 && (
-              <div className="mt-2">
+            <div className="mt-2">
                 <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Tip paid via</p>
                 <TipMethodPicker value={tipMethod} onChange={m => { setTipMethod(m); setTipMethodTouched(true) }} />
               </div>
-            )}
             {/* Extra tip handed over another way (e.g. tip on the card + extra cash) */}
             <div className="mt-3">
               <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Extra tip paid another way (optional)</p>
@@ -439,7 +437,7 @@ function CheckoutModal({
                   className="flex-1 text-lg font-black py-2.5 px-4 bg-transparent focus:outline-none text-green-700 placeholder:text-gray-300" />
                 {extraTip && <button onClick={() => setExtraTip('')} className="px-3 text-gray-300 hover:text-gray-500 text-lg">✕</button>}
               </div>
-              {extraAmt > 0 && <TipMethodPicker value={extraMethod} onChange={setExtraMethod} />}
+              <TipMethodPicker value={extraMethod} onChange={setExtraMethod} />
             </div>
           </div>
 
@@ -772,12 +770,10 @@ function GroupCheckoutModal({
                 <button onClick={() => setTip('')} className="px-3 text-gray-300 hover:text-gray-500 text-lg">✕</button>
               )}
             </div>
-            {parseFloat(tip) > 0 && (
-              <div className="mt-2">
+            <div className="mt-2">
                 <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Tip paid via</p>
                 <TipMethodPicker value={tipMethod} onChange={m => { setTipMethod(m); setTipMethodTouched(true) }} />
               </div>
-            )}
           </div>
 
           {/* Total */}
@@ -2095,7 +2091,7 @@ export default function CashierPage() {
                   <h2 className="font-bold text-gray-500 text-sm">✅ All Done · {paid.length} paid</h2>
                   <span className="text-xs text-gray-400">{fmtMoney(totalService + totalTips)} total</span>
                 </div>
-                <div className="divide-y divide-gray-50 max-h-48 overflow-y-auto">
+                <div className="divide-y divide-gray-50">
                   {paid.map(a => {
                     const s = PM[a.payment_method ?? ''] ?? { bg: 'bg-gray-100', text: 'text-gray-500', icon: '💰', label: a.payment_method ?? '—', border: '' }
                     const tip = parseFloat(a.tip_amount || '0')
