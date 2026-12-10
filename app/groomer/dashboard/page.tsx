@@ -2594,12 +2594,14 @@ export default function GroomerDashboard() {
                   ? couponStack.amount
                   : popupDiscount ? Math.round(subtotal * 0.20 * 100) / 100 : 0
                 const grandTotal = subtotal - discountAmt
+                // 100%-off coupon (e.g. Collab) → $0 is a real total, not "no size"
+                const canSaveTotal = grandTotal > 0 || (subtotal > 0 && discountAmt > 0)
 
                 // Groomers save the price so the cashier has it ready at checkout —
                 // they don't record HOW it was paid; that's the cashier's own step
                 // (Cashier tab), which is also what actually marks it Paid.
                 const savePrice = async () => {
-                  if (!selectedAppt || grandTotal <= 0) return
+                  if (!selectedAppt || !canSaveTotal) return
                   const amount = grandTotal.toString()
                   // Guard: this appointment was already marked paid at a specific
                   // amount. Tier prices can be edited later (e.g. a routine price
@@ -2998,16 +3000,16 @@ export default function GroomerDashboard() {
                       </div>
                     ) : (
                     <button
-                      disabled={grandTotal <= 0 || savingPopupPayment}
+                      disabled={!canSaveTotal || savingPopupPayment}
                       onClick={() => savePrice()}
                       className={`w-full py-3 rounded-xl font-bold text-sm border transition-colors disabled:opacity-40 ${
-                        popupTotalSaved && grandTotal > 0
+                        popupTotalSaved && canSaveTotal
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
                           : 'bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100'
                       }`}>
                       {savingPopupPayment
                         ? 'Saving…'
-                        : grandTotal <= 0
+                        : !canSaveTotal
                           ? 'Select a size first'
                           : popupTotalSaved
                             ? `✓ Saved · $${grandTotal.toFixed(2)} — tap to update`

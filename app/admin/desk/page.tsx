@@ -4753,6 +4753,10 @@ export default function DeskAdmin() {
                     const couponStack = stackedCoupons([selectedCoupon, selectedCoupon2], subtotalAmt)
                     const discountAmt = selectedCoupon ? couponStack.amount : 0
                     const grandTotal = Math.round((subtotalAmt - discountAmt) * 100) / 100
+                    // A 100%-off coupon (e.g. Collab) brings the total to $0 — that's
+                    // still a real, saveable total, not "no size picked yet".
+                    const coveredByCoupon = grandTotal <= 0 && subtotalAmt > 0 && discountAmt > 0
+                    const canSaveTotal = grandTotal > 0 || coveredByCoupon
                     const addOnPriority = ['flea shampoo', 'hand stripping']
                     const otherServices = services.filter(s => s.id !== detailAppt.service && inferServiceCategory(s) === 'addon').slice().sort((a, b) => {
                       const ai = addOnPriority.indexOf((a.name ?? '').trim().toLowerCase())
@@ -5119,9 +5123,9 @@ export default function DeskAdmin() {
 
                         {/* Save Total button */}
                         <button
-                          disabled={grandTotal <= 0 || savingPayment}
+                          disabled={!canSaveTotal || savingPayment}
                           onClick={async () => {
-                            if (!detailAppt || grandTotal <= 0) return
+                            if (!detailAppt || !canSaveTotal) return
                             const amount = grandTotal.toString()
                             setDetailPayAmount(amount)
                             // Card/Zelle/Venmo/Check are collected immediately, so saving
@@ -5160,8 +5164,8 @@ export default function DeskAdmin() {
                             } catch {/**/}
                             finally { setSavingPayment(false) }
                           }}
-                          className={`w-full py-2.5 disabled:opacity-50 text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 ${totalSaved && grandTotal > 0 ? 'bg-gray-400 hover:bg-emerald-500' : 'bg-emerald-500 hover:bg-emerald-600'}`}>
-                          {savingPayment ? '⏳ Saving…' : grandTotal > 0 ? (totalSaved ? `✓ Total · $${grandTotal}` : `💾 Save Total · $${grandTotal}`) : 'Select a size first'}
+                          className={`w-full py-2.5 disabled:opacity-50 text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 ${totalSaved && canSaveTotal ? 'bg-gray-400 hover:bg-emerald-500' : 'bg-emerald-500 hover:bg-emerald-600'}`}>
+                          {savingPayment ? '⏳ Saving…' : canSaveTotal ? (totalSaved ? `✓ Total · $${grandTotal}` : `💾 Save Total · $${grandTotal}`) : 'Select a size first'}
                         </button>
                       </div>
                     )
