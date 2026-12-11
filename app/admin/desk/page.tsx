@@ -12,7 +12,8 @@ import { readAuthRaw, clearAuth } from '@/lib/authStorage'
 import { commissionableAmount, ratesOn, helperCut, stackedCoupons, restoreCoupons, promoCouponFor, type RateHistoryRow } from '@/lib/commission'
 import { sameStaff, canonicalStaffName } from '@/lib/staff-name'
 import BirthdayPicker from '@/components/BirthdayPicker'
-import HourlyWeeklyPayroll from '@/components/HourlyWeeklyPayroll'
+import HourlyWeeklyPayroll, { type HourlyConfirmArgs } from '@/components/HourlyWeeklyPayroll'
+import PayrollHistory from '@/components/PayrollHistory'
 import { hourlyPeriodPay } from '@/lib/hourlyPay'
 import { staffWorksOn } from '@/lib/bookable-date'
 
@@ -2631,6 +2632,28 @@ export default function DeskAdmin() {
       else alert(data.error || 'Could not open the PDF')
     } catch { alert('Could not open the PDF') }
   }, [])
+
+  // Hourly staff (e.g. Amber): look up / save a weekly statement in the same payroll_statements table
+  const findHourlySaved = useCallback((name: string, start: string, end: string) => {
+    const r = payrollSent.find(x => x.groomer_name === name && x.period_start === start && x.period_end === end)
+    return r ? { total: Number(r.total_pay) || 0, sent_at: r.sent_at, sent_by: r.sent_by } : null
+  }, [payrollSent])
+  const confirmHourlyPay = useCallback(async (a: HourlyConfirmArgs) => {
+    let sentBy = 'Admin'
+    try { const u = JSON.parse(readAuthRaw('admin') || 'null'); sentBy = u?.name || u?.username || 'Admin' } catch { /* ignore */ }
+    const fd = new FormData()
+    fd.append('groomer_name', a.name)
+    fd.append('period_start', a.weekStart)
+    fd.append('period_end', a.weekEnd)
+    fd.append('pay_date', a.payDate)
+    fd.append('total_pay', String(a.total))
+    fd.append('summary', JSON.stringify(a.summary))
+    fd.append('file', a.pdf, `payroll-${a.name.replace(/[^\w]+/g, '-')}-${a.weekStart}-to-${a.weekEnd}.pdf`)
+    const res = await fetch('/api/admin/payroll-statements', { method: 'POST', headers: { 'x-actor-name': encodeURIComponent(sentBy) }, body: fd })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || `Error ${res.status}`)
+    await fetchPayrollSent()
+  }, [fetchPayrollSent])
 
   const unsendStatement = useCallback(async (id: string, name: string) => {
     if (!confirm(`Un-send ${name}'s payroll statement? They will no longer see it.`)) return
@@ -8410,7 +8433,7 @@ export default function DeskAdmin() {
           {/* ── PAYROLL ───────────────────────────────────────────────────── */}
           {tab === 'payroll' && (
             <div className="space-y-6">
-              <HourlyWeeklyPayroll />
+              <HourlyWeeklyPayroll findSaved={findHourlySaved} onConfirmPay={confirmHourlyPay} />
               {/* Filters */}
               <div className="bg-white rounded-2xl border border-gray-200 p-6">
                 <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
@@ -8729,69 +8752,14 @@ export default function DeskAdmin() {
                 </>
               )}
 
-              {/* Sent payrolls — what each groomer can see in their dashboard, grouped by pay date */}
-              <div className="bg-white rounded-2xl border border-gray-200 p-6">
-                <h2 className="text-lg font-bold text-gray-800 mb-1">📅 Pay Dates</h2>
-                <p className="text-xs text-gray-400 mb-4">Pay dates you've confirmed and paid (groomers see them in the Payroll tab of their dashboard). Newest first — tap a pay date to see each groomer.</p>
-                {payrollSent.length === 0 ? (
-                  <p className="text-sm text-gray-400">Nothing confirmed yet. Generate a report above, then press “Confirm &amp; Pay” on each groomer.</p>
-                ) : (() => {
-                  const groups: { key: string; payDate: string | null; rows: PayrollSent[] }[] = []
-                  payrollSent.forEach(r => {
-                    const key = r.pay_date || `period-${r.period_end}`
-                    let grp = groups.find(x => x.key === key)
-                    if (!grp) { grp = { key, payDate: r.pay_date, rows: [] }; groups.push(grp) }
-                    grp.rows.push(r)
-                  })
-                  const fd = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-                  return (
-                    <div className="space-y-4">
-                      {groups.map(grp => (
-                        <div key={grp.key} className="border border-gray-200 rounded-xl overflow-hidden">
-                          <button onClick={() => setPayDateOpen(o => ({ ...o, [grp.key]: !o[grp.key] }))} className="w-full bg-gray-50 px-4 py-3 flex items-center justify-between text-left">
-                            <div>
-                              <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Pay date</p>
-                              <p className="font-bold text-gray-800 text-base">
-                                {grp.payDate ? fmtPayDate(grp.payDate) : `Period ending ${fd(grp.rows[0].period_end)}`}
-                              </p>
-                              <p className="text-xs text-gray-400">Pay period {fd(grp.rows[0].period_start)} – {fd(grp.rows[0].period_end)}</p>
-                            </div>
-                            <div className="flex items-center gap-3">
-                              <span className="text-xs text-gray-500">{grp.rows.length} paid</span>
-                              <span className="font-bold text-purple-700">${grp.rows.reduce((t, r) => t + Number(r.total_pay || 0), 0).toFixed(2)}</span>
-                              <span className="text-gray-400 text-sm">{payDateOpen[grp.key] ? '▲' : '▼'}</span>
-                            </div>
-                          </button>
-                          {payDateOpen[grp.key] && <div className="divide-y divide-gray-100">
-                            {grp.rows.map(r => (
-                              <div key={r.id} className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                  <p className="text-sm font-semibold text-gray-800">{r.groomer_name}</p>
-                                  <p className="text-xs text-gray-400">
-                                    Paid {new Date(r.sent_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{r.sent_by ? ` by ${r.sent_by}` : ''}
-                                  </p>
-                                  {r.summary && (
-                                    <p className="text-xs text-gray-500 mt-0.5">
-                                      {r.summary.appts ?? 0} appts · Commission ${Number(r.summary.commission || 0).toFixed(2)} · Tip share ${Number(r.summary.tipShare || 0).toFixed(2)}{r.summary.hourlyPay ? ` · Hourly ${Number(r.summary.hours || 0).toFixed(2)} hrs $${Number(r.summary.hourlyPay).toFixed(2)}` : ''}
-                                      {Number(r.summary.assistOut || 0) > 0 && <span className="text-red-500"> · Assist −${Number(r.summary.assistOut).toFixed(2)}</span>}
-                                      {Number(r.summary.assistIn || 0) > 0 && <span className="text-emerald-600"> · Assist +${Number(r.summary.assistIn).toFixed(2)}</span>}
-                                    </p>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-3">
-                                  <span className="text-base font-bold text-purple-700">${Number(r.total_pay || 0).toFixed(2)}</span>
-                                  <button onClick={() => openSentStatement(r.id)} className="text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-2.5 py-1 rounded-lg">📄 View PDF</button>
-                                  <button onClick={() => unsendStatement(r.id, r.groomer_name)} className="text-xs font-semibold text-red-500 border border-red-200 px-2.5 py-1 rounded-lg">Un-send</button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>}
-                        </div>
-                      ))}
-                    </div>
-                  )
-                })()}
-              </div>
+              {/* Sent payrolls (groomers + hourly staff) — search, filter, yearly totals, Excel */}
+              <PayrollHistory
+                rows={payrollSent.map(r => ({ key: r.id, name: r.groomer_name, period_start: r.period_start, period_end: r.period_end, pay_date: r.pay_date, total: Number(r.total_pay) || 0, summary: r.summary, sent_by: r.sent_by, sent_at: r.sent_at }))}
+                onView={r => openSentStatement(r.key)}
+                onUnsend={r => unsendStatement(r.key, r.name)}
+                fmtPayDate={fmtPayDate}
+                storeName="Kokoni"
+              />
 
               {/* Staff commission rates reference */}
               <div className="bg-white rounded-2xl border border-gray-200 p-6">

@@ -19,7 +19,24 @@ const fmtDate = (iso: string) => { const [y, m, d] = iso.split('-'); return `${m
 const fmtDay = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' })
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })
 
-export async function downloadHourlyPayrollPdf(opts: { name: string; rate: number; weekStart: string; weekEnd: string; payDate: string; days: Day[] }) {
+export type HourlyPdfOpts = { name: string; rate: number; weekStart: string; weekEnd: string; payDate: string; days: Day[] }
+
+export const hourlyPdfFileName = (o: { name: string; weekStart: string; weekEnd: string }) =>
+  `Payroll_${o.name.replace(/[^\w]+/g, '_')}_${o.weekStart}_to_${o.weekEnd}.pdf`
+
+// Download the statement to this computer
+export async function downloadHourlyPayrollPdf(opts: HourlyPdfOpts) {
+  const doc = await buildHourlyPayrollPdf(opts)
+  doc.save(hourlyPdfFileName(opts))
+}
+
+// The statement as a PDF file (for saving it with Confirm & Pay)
+export async function hourlyPayrollPdfBlob(opts: HourlyPdfOpts): Promise<Blob> {
+  const doc = await buildHourlyPayrollPdf(opts)
+  return doc.output('blob') as Blob
+}
+
+async function buildHourlyPayrollPdf(opts: HourlyPdfOpts) {
   const { jsPDF } = await import('jspdf')
   const { patchCjkText } = await import('./pdfCjk')
   const { name, rate, weekStart, weekEnd, payDate } = opts
@@ -47,7 +64,7 @@ export async function downloadHourlyPayrollPdf(opts: { name: string; rate: numbe
   let y = 132
   doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.text(name, M, y)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...GREY)
-  doc.text(`Work week (Mon–Sun): ${weekStart} to ${weekEnd}   ·   Pay date: ${payDate}`, M, y + 16)
+  doc.text(`Work week (Sun–Sat): ${weekStart} to ${weekEnd}   ·   Pay date: ${payDate}`, M, y + 16)
   doc.text(`Hourly rate: ${money(rate)}/hr   ·   Overtime: hours over 8 in a day × ${OT_MULTIPLIER} (${money(rate * OT_MULTIPLIER)}/hr)`, M, y + 30)
   const chipW = 170, chipH = 56, chipX = W - M - chipW, chipY = y - 18
   doc.setFillColor(...LIGHT); doc.roundedRect(chipX, chipY, chipW, chipH, 8, 8, 'F')
@@ -81,12 +98,12 @@ export async function downloadHourlyPayrollPdf(opts: { name: string; rate: numbe
   dy += rowH + 36
   doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...INK); doc.text('Daily Hours', M, dy)
   dy += 14
-  const cols = { day: M + 8, inout: M + 86, brk: W - M - 250, hours: W - M - 190, reg: W - M - 135, ot: W - M - 75, pay: W - M - 8 }
+  const cols = { day: M + 8, inout: M + 96, hours: W - M - 215, reg: W - M - 150, ot: W - M - 85, pay: W - M - 8 }
   const header = (hy: number) => {
     doc.setFillColor(...SKY); doc.rect(M, hy, tableW, 22, 'F')
     doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(9)
     doc.text('Day', cols.day, hy + 15); doc.text('In – Out', cols.inout, hy + 15)
-    doc.text('Break', cols.brk, hy + 15, { align: 'right' }); doc.text('Hours', cols.hours, hy + 15, { align: 'right' })
+    doc.text('Hours', cols.hours, hy + 15, { align: 'right' })
     doc.text('Regular', cols.reg, hy + 15, { align: 'right' }); doc.text('OT 1.5×', cols.ot, hy + 15, { align: 'right' })
     doc.text('Pay', cols.pay, hy + 15, { align: 'right' })
     return hy + 22
@@ -101,7 +118,6 @@ export async function downloadHourlyPayrollPdf(opts: { name: string; rate: numbe
     doc.setTextColor(...INK); doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5)
     doc.text(fmtDay(d.date), cols.day, dy + 15)
     lines.forEach((l, j) => doc.text(l, cols.inout, dy + 15 + j * 13))
-    doc.text(d.break_minutes ? `${d.break_minutes}m` : '—', cols.brk, dy + 15, { align: 'right' })
     doc.text(hrs(d.work_minutes), cols.hours, dy + 15, { align: 'right' })
     doc.text(hrs(p.regMinutes), cols.reg, dy + 15, { align: 'right' })
     if (p.otMinutes > 0) { doc.setTextColor(...ORANGE); doc.setFont('helvetica', 'bold') }
@@ -129,5 +145,5 @@ export async function downloadHourlyPayrollPdf(opts: { name: string; rate: numbe
     doc.text('Kokoni Pet Grooming Salon  ·  Every cut, made with care.', M, H - 28)
     doc.text(`Generated ${new Date().toLocaleDateString()}  ·  Page ${p} of ${pageCount}`, W - M, H - 28, { align: 'right' })
   }
-  doc.save(`Payroll_${name.replace(/[^\w]+/g, '_')}_${weekStart}_to_${weekEnd}.pdf`)
+  return doc
 }

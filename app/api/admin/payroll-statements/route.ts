@@ -28,14 +28,22 @@ export async function GET(req: NextRequest) {
     if (error || !data) return NextResponse.json({ error: error?.message || 'Could not open file' }, { status: 500 })
     return NextResponse.json({ url: data.signedUrl })
   }
-  const { data, error } = await supabase
-    .from('payroll_statements')
-    .select('id, groomer_name, period_start, period_end, pay_date, total_pay, summary, sent_by, sent_at')
-    .order('pay_date', { ascending: false, nullsFirst: false })
-    .order('sent_at', { ascending: false })
-    .limit(500)
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ statements: data ?? [] })
+  // Page through everything (Supabase returns at most 1000 rows per request) so the
+  // Pay Dates history, search and yearly totals always see every statement.
+  const all: unknown[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('payroll_statements')
+      .select('id, groomer_name, period_start, period_end, pay_date, total_pay, summary, sent_by, sent_at')
+      .order('pay_date', { ascending: false, nullsFirst: false })
+      .order('sent_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, from + 999)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    all.push(...(data ?? []))
+    if (!data || data.length < 1000) break
+  }
+  return NextResponse.json({ statements: all })
 }
 
 // POST multipart/form-data: groomer_name, period_start, period_end, pay_date?, total_pay, summary (JSON), file (PDF)

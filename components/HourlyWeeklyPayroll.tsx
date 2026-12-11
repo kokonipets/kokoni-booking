@@ -2,7 +2,17 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { hourlyDayPay, hourlyPeriodPay, OT_MULTIPLIER } from '@/lib/hourlyPay'
-import { downloadHourlyPayrollPdf } from '@/lib/hourlyPayrollPdf'
+import { downloadHourlyPayrollPdf, hourlyPayrollPdfBlob } from '@/lib/hourlyPayrollPdf'
+
+// What a saved ("paid") weekly statement looks like to this box
+export type HourlySavedStatement = { total: number; sent_at?: string | null; sent_by?: string | null }
+export type HourlySummary = { kind: 'hourly'; hours: number; regHours: number; otHours: number; hourlyRate: number; hourlyPay: number }
+export type HourlyConfirmArgs = { name: string; staffId: string; weekStart: string; weekEnd: string; payDate: string; total: number; summary: HourlySummary; pdf: Blob }
+type Props = {
+  // Each store saves statements its own way; the admin page passes these in.
+  findSaved?: (name: string, weekStart: string, weekEnd: string) => HourlySavedStatement | null
+  onConfirmPay?: (args: HourlyConfirmArgs) => Promise<void>
+}
 
 // Weekly payroll for HOURLY staff (pay type "hourly" with an hourly rate, e.g. Amber).
 // Separate from the groomers' bi-weekly commission payroll below it.
@@ -38,11 +48,12 @@ const fmtH = (min: number) => `${Math.floor(min / 60)}h ${String(Math.round(min 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })
 const fmtDay = (s: string) => new Date(s + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' })
 
-export default function HourlyWeeklyPayroll() {
+export default function HourlyWeeklyPayroll({ findSaved, onConfirmPay }: Props = {}) {
   const lastWeekStart = periodFor(addDays(periodFor(todayLA()).start, -1)).start // most recently finished week
   const [weekStart, setWeekStart] = useState(lastWeekStart)
   const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState<string | null>(null) // staff_id being confirmed
   const weekEnd = periodFor(weekStart).end
   const inProgress = weekEnd >= todayLA()
 
@@ -83,6 +94,23 @@ export default function HourlyWeeklyPayroll() {
         const totMin = tot.totalMinutes
         const total = tot.pay
         const stillIn = days.some(d => d.sessions.some(s => !s.end))
+        const payDate = payDateFor(weekEnd)
+        const saved = findSaved?.(r.name, weekStart, weekEnd) ?? null
+        const changed = !!saved && Math.abs(Number(saved.total) - total) > 0.005
+        const canPay = !!onConfirmPay && !inProgress && !stillIn && totMin > 0
+        const confirmPay = async () => {
+          if (!onConfirmPay || busy) return
+          if (saved && !confirm(`${r.name} was already paid for this week (${fmt$(Number(saved.total))}). Save again and replace the statement?`)) return
+          setBusy(r.staff_id)
+          try {
+            const pdf = await hourlyPayrollPdfBlob({ name: r.name, rate, weekStart, weekEnd, payDate, days })
+            await onConfirmPay({
+              name: r.name, staffId: r.staff_id, weekStart, weekEnd, payDate, total, pdf,
+              summary: { kind: 'hourly', hours: Math.round(totMin / 60 * 100) / 100, regHours: Math.round(tot.regMinutes / 60 * 100) / 100, otHours: Math.round(tot.otMinutes / 60 * 100) / 100, hourlyRate: rate, hourlyPay: total },
+            })
+          } catch (e) { alert(`Could not save: ${(e as Error).message}`) }
+          finally { setBusy(null) }
+        }
         return (
           <div key={r.staff_id} className="mt-4 border border-gray-200 rounded-xl overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 bg-amber-50">
@@ -90,6 +118,17 @@ export default function HourlyWeeklyPayroll() {
               <div className="flex items-center gap-3">
                 <button onClick={() => downloadHourlyPayrollPdf({ name: r.name, rate, weekStart, weekEnd, payDate: payDateFor(weekEnd), days })}
                   className="px-3 py-1.5 bg-white border border-amber-300 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg">📄 PDF</button>
+                {onConfirmPay && (
+                  <div className="text-right">
+                    <button onClick={confirmPay} disabled={!canPay || busy === r.staff_id}
+                      title={inProgress ? 'This week is not over yet 這週還沒結束' : stillIn ? 'Still clocked in 還沒打下班卡' : totMin === 0 ? 'No hours 沒有時數' : 'Save this statement as paid 存檔並標示已付'}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg disabled:opacity-40 ${saved ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-purple-600 text-white hover:bg-purple-700'}`}>
+                      {busy === r.staff_id ? '⏳ Saving…' : saved ? '✓ Paid · Resend' : '✓ Confirm & Pay'}
+                    </button>
+                    {saved?.sent_at && <div className="text-[11px] text-gray-400 mt-0.5">Paid {new Date(saved.sent_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{saved.sent_by ? ` by ${saved.sent_by}` : ''}</div>}
+                    {changed && <div className="text-[11px] font-semibold text-rose-600" title="Hours changed after this was saved. Resend to save the corrected statement.">⚠️ Changed since paid (saved {fmt$(Number(saved!.total))}) — Resend</div>}
+                  </div>
+                )}
                 <div className="text-right">
                   <div className="text-xs text-gray-500">Gross pay 稅前薪資</div>
                   <div className="text-xl font-bold text-gray-900">{fmt$(total)}</div>
@@ -100,7 +139,7 @@ export default function HourlyWeeklyPayroll() {
             <table className="w-full text-sm">
               <thead><tr className="text-gray-400 text-xs border-b">
                 <th className="text-left px-4 py-2">Day 日期</th><th className="text-left px-2">In–Out 上下班</th>
-                <th className="text-right px-2">Break 休息</th><th className="text-right px-2">Hours 時數</th>
+                <th className="text-right px-2">Hours 時數</th>
                 <th className="text-right px-2">Regular 正常</th><th className="text-right px-2">OT 1.5× 加班</th><th className="text-right px-4">Pay 薪資</th>
               </tr></thead>
               <tbody>
@@ -112,7 +151,6 @@ export default function HourlyWeeklyPayroll() {
                       <td className="px-2 py-2">
                         {d.sessions.map((s, i) => <div key={i}>{fmtTime(s.start)} – {s.end ? fmtTime(s.end) : <span className="text-rose-600 font-semibold">not clocked out 未打下班卡</span>}</div>)}
                       </td>
-                      <td className="text-right px-2 py-2 tabular-nums">{d.break_minutes ? `${d.break_minutes}m` : '—'}</td>
                       <td className="text-right px-2 py-2 tabular-nums">{fmtH(d.work_minutes)}</td>
                       <td className="text-right px-2 py-2 tabular-nums">{fmtH(p.regMinutes)}</td>
                       <td className={`text-right px-2 py-2 tabular-nums ${p.otMinutes > 0 ? 'text-orange-600 font-semibold' : 'text-gray-300'}`}>{p.otMinutes > 0 ? fmtH(p.otMinutes) : '—'}</td>
@@ -120,7 +158,7 @@ export default function HourlyWeeklyPayroll() {
                     </tr>
                   )
                 })}
-                {totMin === 0 && <tr><td colSpan={7} className="px-4 py-3 text-gray-400">No hours this week. 這週沒有打卡紀錄。</td></tr>}
+                {totMin === 0 && <tr><td colSpan={6} className="px-4 py-3 text-gray-400">No hours this week. 這週沒有打卡紀錄。</td></tr>}
               </tbody>
             </table>
             </div>
