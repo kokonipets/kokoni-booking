@@ -6,7 +6,8 @@ import { downloadHourlyPayrollPdf } from '@/lib/hourlyPayrollPdf'
 
 // Weekly payroll for HOURLY staff (pay type "hourly" with an hourly rate, e.g. Amber).
 // Separate from the groomers' bi-weekly commission payroll below it.
-//   Work week: Monday → Sunday.  Pay date: the Friday after (Thursday if that Friday is a holiday).
+//   Work week: Sunday → Saturday (same as the groomers).
+//   Pay date: the Friday after the week ends (Thursday if that Friday is a holiday).
 // Pay = regular hours × rate + overtime (hours over 8 in a day) × rate × 1.5 — see lib/hourlyPay.ts.
 
 const TZ = 'America/Los_Angeles'
@@ -17,11 +18,17 @@ type Row = { staff_id: string; name: string; role: string; hourly_rate: number |
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const addDays = (s: string, n: number) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d) }
 const todayLA = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-const mondayOf = (s: string) => { const d = new Date(s + 'T12:00:00'); const dow = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dow); return ymd(d) }
+const sundayOf = (s: string) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() - d.getDay()); return ymd(d) }
+
+function periodFor(day: string): { start: string; end: string } {
+  const sun = sundayOf(day)
+  return { start: sun, end: addDays(sun, 6) }
+}
 
 const HOLIDAYS_MMDD = ['01-01', '07-04', '11-11', '12-25']
 function payDateFor(weekEnd: string) {
-  let pay = addDays(weekEnd, 5) // Sunday + 5 = Friday
+  let pay = addDays(weekEnd, 1)
+  while (new Date(pay + 'T12:00:00').getDay() !== 5) pay = addDays(pay, 1) // first Friday after the week ends
   while (HOLIDAYS_MMDD.includes(pay.slice(5))) pay = addDays(pay, -1)
   return pay
 }
@@ -32,11 +39,11 @@ const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { tim
 const fmtDay = (s: string) => new Date(s + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' })
 
 export default function HourlyWeeklyPayroll() {
-  const lastWeekStart = addDays(mondayOf(todayLA()), -7)
+  const lastWeekStart = periodFor(addDays(periodFor(todayLA()).start, -1)).start // most recently finished week
   const [weekStart, setWeekStart] = useState(lastWeekStart)
   const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState('')
-  const weekEnd = addDays(weekStart, 6)
+  const weekEnd = periodFor(weekStart).end
   const inProgress = weekEnd >= todayLA()
 
   const load = useCallback(async () => {
@@ -55,9 +62,9 @@ export default function HourlyWeeklyPayroll() {
       <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
         <h2 className="text-lg font-bold text-gray-800">⏱ Hourly Staff 時薪員工 <span className="text-sm font-semibold text-amber-600">Weekly 每週發薪</span></h2>
         <div className="flex items-center gap-2">
-          <button onClick={() => setWeekStart(addDays(weekStart, -7))} className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg">‹ Prev 上週</button>
+          <button onClick={() => setWeekStart(periodFor(addDays(weekStart, -1)).start)} className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg">‹ Prev 上週</button>
           <button onClick={() => setWeekStart(lastWeekStart)} className="px-3 py-1.5 bg-sky-100 hover:bg-sky-200 text-sky-700 text-xs font-semibold rounded-lg">This Pay 本次發薪</button>
-          <button onClick={() => setWeekStart(addDays(weekStart, 7))} className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg">Next 下週 ›</button>
+          <button onClick={() => setWeekStart(periodFor(addDays(weekEnd, 1)).start)} className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg">Next 下週 ›</button>
         </div>
       </div>
       <p className="text-sm text-gray-600">
