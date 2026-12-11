@@ -1,11 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { hourlyDayPay, hourlyPeriodPay, OT_MULTIPLIER } from '@/lib/hourlyPay'
+import { downloadHourlyPayrollPdf } from '@/lib/hourlyPayrollPdf'
 
 // Weekly payroll for HOURLY staff (pay type "hourly" with an hourly rate, e.g. Amber).
 // Separate from the groomers' bi-weekly commission payroll below it.
 //   Work week: Monday → Sunday.  Pay date: the Friday after (Thursday if that Friday is a holiday).
-// Pay = hours clocked × hourly rate (no overtime math). Days over 8h are marked for reference.
+// Pay = regular hours × rate + overtime (hours over 8 in a day) × rate × 1.5 — see lib/hourlyPay.ts.
 
 const TZ = 'America/Los_Angeles'
 
@@ -70,25 +72,33 @@ export default function HourlyWeeklyPayroll() {
       {rows?.map(r => {
         const rate = Number(r.hourly_rate)
         const days = r.days
-        const totMin = days.reduce((a, d) => a + d.work_minutes, 0)
-        const total = Math.round(totMin / 60 * rate * 100) / 100
+        const tot = hourlyPeriodPay(days, rate)
+        const totMin = tot.totalMinutes
+        const total = tot.pay
         const stillIn = days.some(d => d.sessions.some(s => !s.end))
         return (
           <div key={r.staff_id} className="mt-4 border border-gray-200 rounded-xl overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 bg-amber-50">
               <div className="font-semibold text-gray-800">{r.name} <span className="text-xs text-gray-500">{fmt$(rate)}/hr</span></div>
-              <div className="text-right">
-                <div className="text-xs text-gray-500">Gross pay 稅前薪資</div>
-                <div className="text-xl font-bold text-gray-900">{fmt$(total)}</div>
+              <div className="flex items-center gap-3">
+                <button onClick={() => downloadHourlyPayrollPdf({ name: r.name, rate, weekStart, weekEnd, payDate: payDateFor(weekEnd), days })}
+                  className="px-3 py-1.5 bg-white border border-amber-300 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg">📄 PDF</button>
+                <div className="text-right">
+                  <div className="text-xs text-gray-500">Gross pay 稅前薪資</div>
+                  <div className="text-xl font-bold text-gray-900">{fmt$(total)}</div>
+                </div>
               </div>
             </div>
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-gray-400 text-xs border-b">
                 <th className="text-left px-4 py-2">Day 日期</th><th className="text-left px-2">In–Out 上下班</th>
-                <th className="text-right px-2">Break 休息</th><th className="text-right px-4">Hours 時數</th>
+                <th className="text-right px-2">Break 休息</th><th className="text-right px-2">Hours 時數</th>
+                <th className="text-right px-2">Regular 正常</th><th className="text-right px-2">OT 1.5× 加班</th><th className="text-right px-4">Pay 薪資</th>
               </tr></thead>
               <tbody>
                 {days.filter(d => d.work_minutes > 0 || d.sessions.length).map(d => {
+                  const p = hourlyDayPay(d.work_minutes, rate)
                   return (
                     <tr key={d.date} className="border-b border-gray-100 align-top">
                       <td className="px-4 py-2">{fmtDay(d.date)}</td>
@@ -96,15 +106,21 @@ export default function HourlyWeeklyPayroll() {
                         {d.sessions.map((s, i) => <div key={i}>{fmtTime(s.start)} – {s.end ? fmtTime(s.end) : <span className="text-rose-600 font-semibold">not clocked out 未打下班卡</span>}</div>)}
                       </td>
                       <td className="text-right px-2 py-2 tabular-nums">{d.break_minutes ? `${d.break_minutes}m` : '—'}</td>
-                      <td className="text-right px-4 py-2 tabular-nums">{fmtH(d.work_minutes)}{d.work_minutes > 480 && <div className="text-xs text-gray-400">over 8h 超過8小時</div>}</td>
+                      <td className="text-right px-2 py-2 tabular-nums">{fmtH(d.work_minutes)}</td>
+                      <td className="text-right px-2 py-2 tabular-nums">{fmtH(p.regMinutes)}</td>
+                      <td className={`text-right px-2 py-2 tabular-nums ${p.otMinutes > 0 ? 'text-orange-600 font-semibold' : 'text-gray-300'}`}>{p.otMinutes > 0 ? fmtH(p.otMinutes) : '—'}</td>
+                      <td className="text-right px-4 py-2 tabular-nums font-semibold">{fmt$(p.pay)}</td>
                     </tr>
                   )
                 })}
-                {totMin === 0 && <tr><td colSpan={4} className="px-4 py-3 text-gray-400">No hours this week. 這週沒有打卡紀錄。</td></tr>}
+                {totMin === 0 && <tr><td colSpan={7} className="px-4 py-3 text-gray-400">No hours this week. 這週沒有打卡紀錄。</td></tr>}
               </tbody>
             </table>
-            <div className="px-4 py-3 bg-gray-50 text-sm">
-              Total 合計: <b>{fmtH(totMin)}</b> ({(totMin / 60).toFixed(2)} h) × {fmt$(rate)} = <b>{fmt$(total)}</b>
+            </div>
+            <div className="px-4 py-3 bg-gray-50 text-sm space-y-0.5">
+              <div>Regular 正常時數: <b>{(tot.regMinutes / 60).toFixed(2)} h</b> × {fmt$(rate)} = <b>{fmt$(tot.regPay)}</b></div>
+              <div className={tot.otMinutes > 0 ? 'text-orange-700' : 'text-gray-400'}>Overtime 加班 (over 8h/day 每天超過8小時, {OT_MULTIPLIER}×): <b>{(tot.otMinutes / 60).toFixed(2)} h</b> × {fmt$(rate * OT_MULTIPLIER)} = <b>{fmt$(tot.otPay)}</b></div>
+              <div className="pt-1 border-t border-gray-200 mt-1">Total 合計: <b>{fmtH(totMin)}</b> ({(totMin / 60).toFixed(2)} h) → Gross pay 稅前薪資 <b>{fmt$(total)}</b></div>
             </div>
             {stillIn && <p className="px-4 pb-3 text-xs text-rose-600">⚠️ Still clocked in — total will change. 還沒打下班卡，總額會變動。</p>}
           </div>

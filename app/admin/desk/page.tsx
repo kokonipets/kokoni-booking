@@ -13,6 +13,7 @@ import { commissionableAmount, ratesOn, helperCut, stackedCoupons, restoreCoupon
 import { sameStaff, canonicalStaffName } from '@/lib/staff-name'
 import BirthdayPicker from '@/components/BirthdayPicker'
 import HourlyWeeklyPayroll from '@/components/HourlyWeeklyPayroll'
+import { hourlyPeriodPay } from '@/lib/hourlyPay'
 import { staffWorksOn } from '@/lib/bookable-date'
 
 
@@ -836,6 +837,7 @@ export default function DeskAdmin() {
   type PayrollAssistLine = {date:string;pet:string;kind:'by'|'for';other:string;amount:number}
   type PayrollReportData = {daily: PayrollDailyRow[]; groomers: PayrollGroomerRow[]; dailyByGroomer: Record<string, PayrollDailyRow[]>; itemsByGroomer: Record<string, PayrollItemRow[]>; assistByGroomer?: Record<string, PayrollAssistLine[]>}
   const [payrollReport, setPayrollReport] = useState<PayrollReportData|null>(null)
+  const [payrollReportAt, setPayrollReportAt] = useState<Date|null>(null) // when the numbers on screen were loaded
   // Statements already sent to groomers (their Payroll tab shows these)
   type PayrollSent = { id: string; groomer_name: string; period_start: string; period_end: string; pay_date: string | null; total_pay: number | string; summary: { appts?: number; revenue?: number; commission?: number; tips?: number; tipShare?: number; hours?: number; hourlyRate?: number; hourlyPay?: number; assistOut?: number; assistIn?: number } | null; sent_by: string | null; sent_at: string }
   const [payrollSent, setPayrollSent] = useState<PayrollSent[]>([])
@@ -1324,7 +1326,9 @@ export default function DeskAdmin() {
     setDetailTipAmount(appt.tip_amount || '')
     setDetailPayMethod(appt.payment_method || 'cash')
     setDetailPayStatus(appt.payment_status || 'unpaid')
-    setTotalSaved(!!appt.payment_amount)
+    // $0 is a real saved total (100%-off coupon), so check for null/empty, not falsy
+    const hasSavedAmount = appt.payment_amount != null && String(appt.payment_amount) !== ''
+    setTotalSaved(hasSavedAmount)
     // Restore saved discount state (persisted by record-payment)
     const savedDiscountAmt = parseFloat((appt as { discount_amount?: string | null }).discount_amount || '') || 0
     // Restore the discount as a coupon selection (match by name, else by percent)
@@ -1371,10 +1375,10 @@ export default function DeskAdmin() {
     // Base price = total minus add-ons. payment_amount is post-discount, so add
     // the saved discount back to reconstruct the pre-discount base — the toggle
     // (restored above) then re-derives the same discounted total.
-    if (appt.payment_amount) {
+    if (hasSavedAmount) {
       const addonTotal = savedAddOns.reduce((s: number, a: { price: string }) => s + (parseFloat(a.price) || 0), 0)
-      const base = parseFloat(appt.payment_amount) + savedDiscountAmt - addonTotal
-      setDetailBasePrice(base > 0 ? base.toString() : appt.payment_amount)
+      const base = parseFloat(String(appt.payment_amount)) + savedDiscountAmt - addonTotal
+      setDetailBasePrice(base > 0 ? base.toString() : String(appt.payment_amount))
     } else {
       setDetailBasePrice('')
     }
@@ -2267,10 +2271,10 @@ export default function DeskAdmin() {
   }, [])
 
   // Generate payroll report based on date range and optional groomer filter
-  const generatePayrollReport = useCallback(async () => {
+  const generatePayrollReport = useCallback(async (): Promise<PayrollReportData | null> => {
     if (!payrollStartDate || !payrollEndDate) {
       alert('Please select both start and end dates')
-      return
+      return null
     }
     setActionLoading('payroll')
     setPayrollReport(null)
@@ -2340,7 +2344,8 @@ export default function DeskAdmin() {
         const rate = hourlyRateOf(m)
         if (!rate) return {}
         const mins = hourlyById[m.id]?.minutes || 0
-        return { hours: mins / 60, hourlyRate: rate, hourlyPay: Math.round(mins / 60 * rate * 100) / 100, hourlyDays: hourlyById[m.id]?.days || [] }
+        // Same rule as the weekly Hourly Staff box: hours over 8 in a day at 1.5× (lib/hourlyPay.ts)
+        return { hours: mins / 60, hourlyRate: rate, hourlyPay: hourlyPeriodPay(hourlyById[m.id]?.days || [], rate).pay, hourlyDays: hourlyById[m.id]?.days || [] }
       }
 
       // ── Per-groomer totals for the period ──
@@ -2443,10 +2448,14 @@ export default function DeskAdmin() {
       })
       Object.values(assistByGroomer).forEach(l => l.sort((x, y) => x.date.localeCompare(y.date)))
 
-      setPayrollReport({ daily, groomers, dailyByGroomer, itemsByGroomer, assistByGroomer })
+      const report: PayrollReportData = { daily, groomers, dailyByGroomer, itemsByGroomer, assistByGroomer }
+      setPayrollReport(report)
+      setPayrollReportAt(new Date())
+      return report
     } catch (e) {
       console.error(e)
       alert('Error generating payroll report')
+      return null
     } finally {
       setActionLoading(null)
     }
@@ -2637,6 +2646,10 @@ export default function DeskAdmin() {
   const exportPayrollPDF = useCallback(async (sendTo?: unknown) => {
     if (!payrollReport) return
     const only = typeof sendTo === 'string' ? sendTo : null
+    // Re-load the latest appointments right before building the PDF, so the PDF
+    // (and what's saved as "paid") always matches the screen — even if a payment,
+    // tip or assist was edited on another device after this page was opened.
+    const report = (await generatePayrollReport()) ?? payrollReport
     setActionLoading('payroll-pdf')
     if (only) setPayrollSendBusy(only)
     try {
@@ -2889,7 +2902,7 @@ export default function DeskAdmin() {
           ['Tip share earned', money(g.tipShare)],
         ]
         // Assist (already netted into commission / tip share above) — spelled out so it's easy to follow
-        const assistAll = payrollReport.assistByGroomer?.[g.name] || []
+        const assistAll = report.assistByGroomer?.[g.name] || []
         const assistOut = assistAll.filter(l => l.kind === 'by').reduce((t, l) => t + l.amount, 0)
         const assistIn = assistAll.filter(l => l.kind === 'for').reduce((t, l) => t + l.amount, 0)
         if (assistOut > 0) rows.push(['Assist paid to others (deducted above)', `-${money(assistOut)}`])
@@ -2937,7 +2950,7 @@ export default function DeskAdmin() {
         })
 
         // ── Daily detail table (one row per dog, like the Unicorn statement) ──
-        const items = payrollReport.itemsByGroomer?.[g.name] || []
+        const items = report.itemsByGroomer?.[g.name] || []
         let dy = y + dSize + 36
         doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...INK)
         doc.text('Daily Detail', M, dy)
@@ -3035,7 +3048,7 @@ export default function DeskAdmin() {
         }
 
         // ── Assist detail (who this person paid / assisted) ──
-        const assistLines = payrollReport.assistByGroomer?.[g.name] || []
+        const assistLines = report.assistByGroomer?.[g.name] || []
         if (assistLines.length > 0) {
           dy += 18
           if (dy > H - 90) { doc.addPage(); dy = M }
@@ -3067,7 +3080,7 @@ export default function DeskAdmin() {
         return doc
       }
 
-      const groomersWithData = payrollReport.groomers.filter(g => g.appts > 0 || (g.helperJobs ?? 0) > 0 || (g.hourlyPay ?? 0) > 0 || payrollSelectedGroomer)
+      const groomersWithData = report.groomers.filter(g => g.appts > 0 || (g.helperJobs ?? 0) > 0 || (g.hourlyPay ?? 0) > 0 || payrollSelectedGroomer)
       if (!only && groomersWithData.length === 0) { alert('No groomer data to export.'); return }
 
       const coverUrl = await loadCover()
@@ -3081,10 +3094,10 @@ export default function DeskAdmin() {
       }
 
       if (only) {
-        const g = payrollReport.groomers.find(x => x.name === only)
+        const g = report.groomers.find(x => x.name === only)
         if (!g) { alert('No data for that groomer in this report.'); return }
         const doc = buildDoc(g, coverUrl)
-        const assistAll = payrollReport.assistByGroomer?.[g.name] || []
+        const assistAll = report.assistByGroomer?.[g.name] || []
         const summary = {
           appts: g.appts, revenue: g.revenue, commission: g.commission, tips: g.tips, tipShare: g.tipShare,
           commRate: g.commRate, tipRate: g.tipRate,
@@ -3129,7 +3142,7 @@ export default function DeskAdmin() {
       setActionLoading(null)
       setPayrollSendBusy(null)
     }
-  }, [payrollReport, payrollStartDate, payrollEndDate, payrollPayDate, payrollSelectedGroomer, fetchPayrollSent])
+  }, [payrollReport, generatePayrollReport, payrollStartDate, payrollEndDate, payrollPayDate, payrollSelectedGroomer, fetchPayrollSent])
 
   const fetchCashierLogins = useCallback(async () => {
     try {
@@ -8506,6 +8519,11 @@ export default function DeskAdmin() {
                   >
                     {actionLoading === 'payroll' ? '⏳ Generating…' : '🔄 Refresh'}
                   </button>
+                  {payrollReportAt && actionLoading !== 'payroll' && (
+                    <span className="self-center text-xs text-gray-400" title="PDFs always reload the latest numbers first">
+                      Numbers as of {payrollReportAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                    </span>
+                  )}
                   {payrollReport && (
                     <>
                       <button
@@ -8588,6 +8606,11 @@ export default function DeskAdmin() {
                                         {busy ? '⏳ Sending…' : sent ? '✓ Paid · Resend' : '✓ Confirm & Pay'}
                                       </button>
                                       {sent && <p className="text-[11px] text-gray-400 mt-1">Paid {new Date(sent.sent_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{sent.sent_by ? ` · ${sent.sent_by}` : ''}</p>}
+                                      {sent && Math.abs(Number(sent.total_pay) - (g.commission + g.tipShare + (g.hourlyPay || 0))) > 0.005 && (
+                                        <p className="text-[11px] font-semibold text-rose-600 mt-0.5" title="An appointment, tip or assist in this period was edited after the statement was sent. Resend to send the corrected PDF.">
+                                          ⚠️ Changed since paid (sent ${Number(sent.total_pay).toFixed(2)}) — Resend
+                                        </p>
+                                      )}
                                     </div>
                                   )
                                 })()}
