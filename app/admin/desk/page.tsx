@@ -9,7 +9,7 @@ import ChatSidebarLink from '@/components/ChatSidebarLink'
 import ChatIconButton from '@/components/ChatIconButton'
 import RetailSell from '@/components/RetailSell'
 import { readAuthRaw, clearAuth } from '@/lib/authStorage'
-import { commissionableAmount, ratesOn, helperCut, stackedCoupons, restoreCoupons, promoCouponFor, type RateHistoryRow } from '@/lib/commission'
+import { commissionableAmount, ratesOn, rateSegments, rateChangeLabel, shortMD, type RateSegment, helperCut, stackedCoupons, restoreCoupons, promoCouponFor, type RateHistoryRow } from '@/lib/commission'
 import { sameStaff, canonicalStaffName } from '@/lib/staff-name'
 import BirthdayPicker from '@/components/BirthdayPicker'
 import HourlyWeeklyPayroll, { type HourlyConfirmArgs } from '@/components/HourlyWeeklyPayroll'
@@ -834,7 +834,7 @@ export default function DeskAdmin() {
   const [payrollSelectedGroomer, setPayrollSelectedGroomer] = useState('')
   type PayrollDailyRow = {date:string;appts:number;revenue:number;tips:number;commission:number;tipShare:number}
   type PayrollItemRow = {date:string;dog:string;breed:string;service:string;amount:number;commission:number;tip:number;paid:boolean}
-  type PayrollGroomerRow = {name:string;helperJobs?:number;appts:number;revenue:number;tips:number;commission:number;tipShare:number;commRate:number;tipRate:number;hours?:number;hourlyRate?:number;hourlyPay?:number;hourlyDays?:{date:string;minutes:number}[]}
+  type PayrollGroomerRow = {rateSegments?:RateSegment[];name:string;helperJobs?:number;appts:number;revenue:number;tips:number;commission:number;tipShare:number;commRate:number;tipRate:number;hours?:number;hourlyRate?:number;hourlyPay?:number;hourlyDays?:{date:string;minutes:number}[]}
   type PayrollAssistLine = {date:string;pet:string;kind:'by'|'for';other:string;amount:number}
   type PayrollReportData = {daily: PayrollDailyRow[]; groomers: PayrollGroomerRow[]; dailyByGroomer: Record<string, PayrollDailyRow[]>; itemsByGroomer: Record<string, PayrollItemRow[]>; assistByGroomer?: Record<string, PayrollAssistLine[]>}
   const [payrollReport, setPayrollReport] = useState<PayrollReportData|null>(null)
@@ -2378,6 +2378,8 @@ export default function DeskAdmin() {
           commission: commissionTotal - helperOut.comm + helperIn.comm,
           tipShare: tipShareTotal - helperOut.tip + helperIn.tip,
           commRate: ratesOn(member, lastDay || '9999-12-31').commission,
+          // Rate changed mid-period → keep each date range so statements can list them
+          rateSegments: (() => { const sg = rateSegments(member, memberAppts); return sg.length > 1 ? sg : undefined })(),
           tipRate: ratesOn(member, lastDay || '9999-12-31').tip,
           ...hourlyFields(member),
         }
@@ -2735,7 +2737,7 @@ export default function DeskAdmin() {
         return cv.toDataURL('image/png')
       }
 
-      type GRow = { name:string; appts:number; revenue:number; tips:number; commission:number; tipShare:number; commRate:number; tipRate:number; hours?:number; hourlyRate?:number; hourlyPay?:number; hourlyDays?:{date:string;minutes:number}[] }
+      type GRow = { rateSegments?:RateSegment[]; name:string; appts:number; revenue:number; tips:number; commission:number; tipShare:number; commRate:number; tipRate:number; hours?:number; hourlyRate?:number; hourlyPay?:number; hourlyDays?:{date:string;minutes:number}[] }
 
       // Load the branded cover image (public/payroll-cover.jpg) once, as a data URL
       const loadCover = async (): Promise<string | null> => {
@@ -2924,6 +2926,22 @@ export default function DeskAdmin() {
           [`Tip share rate (your cut of tips)`, `${g.tipRate}%`],
           ['Tip share earned', money(g.tipShare)],
         ]
+        // Rate changed during this period → list each date range at its own rate
+        const segs = g.rateSegments && g.rateSegments.length > 1 ? g.rateSegments : null
+        if (segs) {
+          const cLabel = rateChangeLabel(segs, 'commission')
+          const ci = rows.findIndex(r => r[0] === 'Commission rate')
+          if (cLabel && ci >= 0) {
+            rows[ci] = ['Commission rate (changed this period)', cLabel]
+            rows.splice(ci + 1, 0, ...segs.map(sg => [`      ${shortMD(sg.from)}–${shortMD(sg.to)}: ${money(sg.revenue)} × ${sg.commission}%`, money(sg.commissionEarned)] as [string, string]))
+          }
+          const tLabel = rateChangeLabel(segs, 'tip')
+          const ti = rows.findIndex(r => r[0].startsWith('Tip share rate'))
+          if (tLabel && ti >= 0) {
+            rows[ti] = ['Tip share rate (changed this period)', tLabel]
+            rows.splice(ti + 1, 0, ...segs.map(sg => [`      ${shortMD(sg.from)}–${shortMD(sg.to)}: ${money(sg.tips)} tips × ${sg.tip}%`, money(sg.tipEarned)] as [string, string]))
+          }
+        }
         // Assist (already netted into commission / tip share above) — spelled out so it's easy to follow
         const assistAll = report.assistByGroomer?.[g.name] || []
         const assistOut = assistAll.filter(l => l.kind === 'by').reduce((t, l) => t + l.amount, 0)
@@ -2950,6 +2968,7 @@ export default function DeskAdmin() {
 
         // ── Pay breakdown donut ──
         y = yEnd + 28
+        if (y + 170 > H - 50) { doc.addPage(); y = M + 10 } // extra rows (e.g. a rate change) can push the chart off page 1
         doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...INK)
         doc.text('Pay Breakdown', M, y)
         const donut = makeDonut(g.commission, g.tipShare)
@@ -8665,12 +8684,12 @@ export default function DeskAdmin() {
                               <div>
                                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Commission</p>
                                 <p className="text-2xl font-bold text-sky-700">${g.commission.toFixed(2)}</p>
-                                <p className="text-xs text-gray-400 mt-0.5">${g.revenue.toFixed(2)} revenue × {g.commRate}%</p>
+                                <p className="text-xs text-gray-400 mt-0.5">{g.rateSegments && rateChangeLabel(g.rateSegments, 'commission') ? g.rateSegments.map(sg => <span key={sg.from} className="block">{shortMD(sg.from)}–{shortMD(sg.to)}: ${sg.revenue.toFixed(2)} × {sg.commission}% = ${sg.commissionEarned.toFixed(2)}</span>) : <>${g.revenue.toFixed(2)} revenue × {g.commRate}%</>}</p>
                               </div>
                               <div>
                                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Tip Share</p>
                                 <p className="text-2xl font-bold text-emerald-700">${g.tipShare.toFixed(2)}</p>
-                                <p className="text-xs text-gray-400 mt-0.5">${g.tips.toFixed(2)} collected × {g.tipRate}%</p>
+                                <p className="text-xs text-gray-400 mt-0.5">{g.rateSegments && rateChangeLabel(g.rateSegments, 'tip') ? g.rateSegments.map(sg => <span key={sg.from} className="block">{shortMD(sg.from)}–{shortMD(sg.to)}: ${sg.tips.toFixed(2)} × {sg.tip}% = ${sg.tipEarned.toFixed(2)}</span>) : <>${g.tips.toFixed(2)} collected × {g.tipRate}%</>}</p>
                               </div>
                             </div>
                             {(() => {

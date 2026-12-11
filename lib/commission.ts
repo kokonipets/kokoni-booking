@@ -138,3 +138,47 @@ export function restoreCoupons<T extends CouponLike>(label: string | null | unde
   }
   return []
 }
+
+// ── Rate changes inside a pay period ─────────────────────────────────────────
+// Splits a groomer's appointments into date ranges by the rate in force (ratesOn), so a statement
+// can show e.g. "11/22–11/30 at 40%, 12/1–12/5 at 45%". Commission/tip numbers here are BEFORE
+// assist adjustments (same base as the per-appointment Comm./Tip columns).
+export type RateSegment = {
+  commission: number; tip: number; from: string; to: string
+  appts: number; revenue: number; commissionEarned: number; tips: number; tipEarned: number
+}
+export function rateSegments(
+  member: Parameters<typeof ratesOn>[0],
+  appts: { appointment_date: string; payment_status?: string | null; payment_amount?: string | number | null; discount_amount?: string | number | null; discount_bearer?: string | null; tip_amount?: string | number | null }[]
+): RateSegment[] {
+  const out: RateSegment[] = []
+  const sorted = appts.slice().sort((a, b) => a.appointment_date.localeCompare(b.appointment_date))
+  for (const a of sorted) {
+    const r = ratesOn(member, a.appointment_date)
+    let seg = out[out.length - 1]
+    if (!seg || seg.commission !== r.commission || seg.tip !== r.tip) {
+      seg = { commission: r.commission, tip: r.tip, from: a.appointment_date, to: a.appointment_date, appts: 0, revenue: 0, commissionEarned: 0, tips: 0, tipEarned: 0 }
+      out.push(seg)
+    }
+    seg.to = a.appointment_date
+    seg.appts++
+    const pay = parseFloat(String(a.payment_amount ?? '0')) || 0
+    const disc = parseFloat(String(a.discount_amount ?? '0')) || 0
+    const tip = parseFloat(String(a.tip_amount ?? '0')) || 0
+    if (a.payment_status === 'paid') {
+      seg.revenue += pay + disc
+      seg.commissionEarned += commissionableAmount(pay, disc, a.discount_bearer) * r.commission / 100
+    }
+    seg.tips += tip
+    seg.tipEarned += tip * r.tip / 100
+  }
+  return out
+}
+
+// Short label for a set of segments, e.g. "40% → 45%"; null when the rate never changed.
+export function rateChangeLabel(segs: RateSegment[] | undefined | null, key: 'commission' | 'tip'): string | null {
+  if (!segs || segs.length < 2) return null
+  const rates = segs.map(s => s[key]).filter((v, i, arr) => i === 0 || v !== arr[i - 1])
+  return rates.length < 2 ? null : rates.map(r => `${r}%`).join(' → ')
+}
+export const shortMD = (iso: string) => { const [, m, d] = iso.split('-'); return `${Number(m)}/${Number(d)}` }
