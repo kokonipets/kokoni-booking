@@ -12,7 +12,10 @@ function getAdminClient() {
   )
 }
 
-type BlockedTime = { date: string; time: string; reason: string | null }
+// staff = the staff member's name when only that person is blocked; missing/null = the whole store.
+type BlockedTime = { date: string; time: string; reason: string | null; staff?: string | null }
+const sameBlock = (b: BlockedTime, date: string, time: string, staff: string | null) =>
+  b.date === date && b.time === time && (b.staff || null) === (staff || null)
 
 async function getList(supabase: ReturnType<typeof getAdminClient>): Promise<BlockedTime[]> {
   const { data } = await supabase
@@ -44,28 +47,30 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ blocked_times: list })
 }
 
-// POST /api/admin/blocked-times  { date, time, reason }
+// POST /api/admin/blocked-times  { date, time, reason, staff? }  (staff = block only that person)
 export async function POST(req: NextRequest) {
   const supabase = getAdminClient()
-  const { date, time, reason } = await req.json()
+  const { date, time, reason, staff } = await req.json()
   if (!date || !time) return NextResponse.json({ error: 'Date and time required' }, { status: 400 })
+  const who: string | null = typeof staff === 'string' && staff.trim() ? staff.trim() : null
 
   const list = await getList(supabase)
-  const filtered = list.filter(b => !(b.date === date && b.time === time))
-  filtered.push({ date, time, reason: reason || null })
+  const filtered = list.filter(b => !sameBlock(b, date, time, who))
+  filtered.push(who ? { date, time, reason: reason || null, staff: who } : { date, time, reason: reason || null })
   filtered.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
   await saveList(supabase, filtered)
   return NextResponse.json({ success: true })
 }
 
-// DELETE /api/admin/blocked-times  { date, time }
+// DELETE /api/admin/blocked-times  { date, time, staff? }  (no staff = the whole-store block)
 export async function DELETE(req: NextRequest) {
   const supabase = getAdminClient()
-  const { date, time } = await req.json()
+  const { date, time, staff } = await req.json()
   if (!date || !time) return NextResponse.json({ error: 'Date and time required' }, { status: 400 })
+  const who: string | null = typeof staff === 'string' && staff.trim() ? staff.trim() : null
 
   const list = await getList(supabase)
-  const filtered = list.filter(b => !(b.date === date && b.time === time))
+  const filtered = list.filter(b => !sameBlock(b, date, time, who))
   await saveList(supabase, filtered)
   return NextResponse.json({ success: true })
 }

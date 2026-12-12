@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
   let blockedHours: { start: string; end: string }[] = []
   try { blockedHours = settings.blocked_hours ? JSON.parse(settings.blocked_hours) : [] } catch { blockedHours = [] }
 
-  let blockedTimes: { date: string; time: string; reason: string | null }[] = []
+  let blockedTimes: { date: string; time: string; reason: string | null; staff?: string | null }[] = []
   try { blockedTimes = settings.blocked_times_list ? JSON.parse(settings.blocked_times_list) : [] } catch { blockedTimes = [] }
 
   type ServiceTierDef = { label: string; duration?: string }
@@ -232,9 +232,22 @@ export async function POST(req: NextRequest) {
   }
 
   const noOneScheduledToday = totalGroomers === 0
+  // One-person blocks from the admin calendar (staff = that groomer's name): that groomer isn't
+  // available for the 30 minutes starting at the blocked time. Whole-store blocks are handled below.
+  const normStaff = (x: string) => (x || '').trim().toLowerCase().replace(/\s+/g, ' ')
+  const personBlocks = blockedTimes
+    .filter(b => b.date === dateStr && b.staff)
+    .map(b => ({ who: normStaff(b.staff as string), start: parseTime(b.time) }))
+  const blockedNames = new Set(personBlocks.map(b => b.who))
+  const isPersonBlocked = (idx: number, m: number) => {
+    const row = (staffRows || [])[idx] as { name?: string | null } | undefined
+    const who = normStaff(row?.name || '')
+    if (!who || !blockedNames.has(who)) return false
+    return personBlocks.some(b => b.who === who && m >= b.start && m < b.start + 30)
+  }
   const capacityAtSlot = (slotMinutes: number): number => {
     if (noOneScheduledToday) return Math.max(totalGroomers, 1)
-    return groomerWindows.filter(w => w !== null && slotMinutes >= w.start && slotMinutes < w.end).length
+    return groomerWindows.filter((w, i) => w !== null && slotMinutes >= w.start && slotMinutes < w.end && !isPersonBlocked(i, slotMinutes)).length
   }
 
   const { data: apptRows } = await supabase
@@ -253,7 +266,7 @@ export async function POST(req: NextRequest) {
     apptWindows.filter(w => slotMinutes >= w.start && slotMinutes < w.end).length
 
   const blockedSlotsForDate = new Set(
-    blockedTimes.filter(b => b.date === dateStr).map(b => b.time)
+    blockedTimes.filter(b => b.date === dateStr && !b.staff).map(b => b.time) // whole-store blocks only
   )
 
   const crossesBlockedRange = (spanStart: number, spanEnd: number): boolean => {

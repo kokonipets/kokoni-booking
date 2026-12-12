@@ -507,8 +507,10 @@ export default function DeskAdmin() {
   const [editHoursStart, setEditHoursStart] = useState('09:00')
   const [editHoursEnd, setEditHoursEnd] = useState('17:00')
   const [savingHours, setSavingHours] = useState(false)
-  const [blockedTimes, setBlockedTimes] = useState<{date:string;time:string;reason:string|null}[]>([])
-  const [blockingSlot, setBlockingSlot] = useState<{date:string;time:string}|null>(null)
+  // staff = name of the one person blocked; missing/null = the whole store
+  const [blockedTimes, setBlockedTimes] = useState<{date:string;time:string;reason:string|null;staff?:string|null}[]>([])
+  const [blockingSlot, setBlockingSlot] = useState<{date:string;time:string;staff?:string|null}|null>(null)
+  const [blockWholeStore, setBlockWholeStore] = useState(false) // block form: whole store instead of just this person
   const [blockReason, setBlockReason] = useState('')
   const [savingBlock, setSavingBlock] = useState(false)
 
@@ -1853,35 +1855,37 @@ export default function DeskAdmin() {
     finally { setRestoringNoShowId(null) }
   }
 
-  const blockTimeSlot = async (date: string, time: string, reason: string) => {
+  // staff = block only this person (their column); null = the whole store
+  const blockTimeSlot = async (date: string, time: string, reason: string, staff: string | null = null) => {
     setSavingBlock(true)
     try {
       const res = await fetch('/api/admin/blocked-times', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date, time, reason: reason || null }),
+        body: JSON.stringify({ date, time, reason: reason || null, staff }),
       })
       const data = await res.json()
       if (data.success) {
-        setBlockedTimes(prev => [...prev.filter(b => !(b.date === date && b.time === time)), { date, time, reason: reason || null }])
+        setBlockedTimes(prev => [...prev.filter(b => !(b.date === date && b.time === time && (b.staff || null) === staff)), { date, time, reason: reason || null, ...(staff ? { staff } : {}) }])
         setBlockingSlot(null)
         setBlockReason('')
-        showToast('Time slot blocked.')
+        setBlockWholeStore(false)
+        showToast(staff ? `Blocked for ${staff.split(' ')[0]}.` : 'Time slot blocked for the whole store.')
       }
     } catch { showToast('⚠️ Error blocking slot') }
     finally { setSavingBlock(false) }
   }
 
-  const unblockTimeSlot = async (date: string, time: string) => {
+  const unblockTimeSlot = async (date: string, time: string, staff: string | null = null) => {
     try {
       const res = await fetch('/api/admin/blocked-times', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date, time }),
+        body: JSON.stringify({ date, time, staff }),
       })
       const data = await res.json()
       if (data.success) {
-        setBlockedTimes(prev => prev.filter(b => !(b.date === date && b.time === time)))
+        setBlockedTimes(prev => prev.filter(b => !(b.date === date && b.time === time && (b.staff || null) === (staff || null))))
         showToast('Time slot unblocked.')
       }
     } catch { showToast('⚠️ Error unblocking') }
@@ -10450,6 +10454,16 @@ export default function DeskAdmin() {
               const wh = workHours[CAL_MONTH_DAY_NAMES[dow]]
               return !!(wh?.start && wh?.end && wh.end > wh.start)
             }
+            // This person's working hours that day in minutes ({start,end}); null = off, 'all' = no schedule set
+            const staffWindowMin = (s: StaffMember, dateStr: string, dow: number): { start: number; end: number } | null | 'all' => {
+              if (!isStaffWorking(s, dateStr, dow)) return null
+              const hm = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0) }
+              const special = s.special_hours?.[dateStr]
+              if (special?.start && special?.end) return { start: hm(special.start), end: hm(special.end) }
+              const wh = (s.work_hours || {})[CAL_MONTH_DAY_NAMES[dow]]
+              if (wh?.start && wh?.end) return { start: hm(wh.start), end: hm(wh.end) }
+              return 'all'
+            }
             return (
               <div>
                 <div className="flex items-center justify-between mb-4">
@@ -10642,9 +10656,11 @@ export default function DeskAdmin() {
               }
 
               const dayDowD = new Date(selectedDay + 'T12:00:00').getDay()
-              const columns: { key: string; label: string; icon: string; colorClass: string; appts: Appointment[]; off?: boolean }[] = [
+              const columns: { key: string; label: string; icon: string; colorClass: string; appts: Appointment[]; off?: boolean; staffName?: string; win?: { start: number; end: number } | null | 'all' }[] = [
                 ...activeGroomers.map((s, i) => ({
                   key: s.id,
+                  staffName: s.name,
+                  win: staffWindowMin(s, selectedDay, dayDowD),
                   label: s.name.split(' ')[0],
                   icon: s.name.slice(0,1).toUpperCase(),
                   colorClass: i % 2 === 0 ? 'bg-sky-500' : 'bg-teal-500',
@@ -10714,19 +10730,25 @@ export default function DeskAdmin() {
                             <div className={`sticky top-0 z-10 border-b border-gray-100 px-3 py-2 flex items-center gap-2 ${col.off ? 'bg-gray-200' : 'bg-white'}`}>
                               <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0 ${col.colorClass}`}>{col.icon}</div>
                               <span className="text-xs font-bold text-gray-800 truncate">{col.label}</span>
+                              {col.win && col.win !== 'all' && <span className="text-[10px] font-semibold text-sky-700 bg-sky-50 rounded-full px-1.5 py-0.5 flex-shrink-0">{fmtRangeD(col.win.start)}–{fmtRangeD(col.win.end)}</span>}
                               {col.off && <span className="text-[10px] font-bold text-gray-500 bg-gray-300/70 rounded-full px-2 py-0.5 flex-shrink-0">Off</span>}
                               <span className="text-[10px] font-semibold text-gray-400 ml-auto flex-shrink-0">{col.appts.length} appt{col.appts.length!==1?'s':''}</span>
                             </div>
                             <div className="flex flex-col">
                               {halfHourSlots.map((slot, idx) => {
                                 const segs = grid[idx]
-                                const blocked = blockedTimes.find(b => b.date === selectedDay && b.time === slot)
-                                const isBlocking = blockingSlot?.date === selectedDay && blockingSlot?.time === slot
+                                // A whole-store block (no staff) shows in every column; a one-person block only in that person's column
+                                const blocked = blockedTimes.find(b => b.date === selectedDay && b.time === slot && !!b.staff && !!col.staffName && sameStaff(b.staff, col.staffName))
+                                  ?? blockedTimes.find(b => b.date === selectedDay && b.time === slot && !b.staff)
+                                const isBlocking = blockingSlot?.date === selectedDay && blockingSlot?.time === slot && (blockingSlot?.staff || null) === (col.staffName || null)
+                                // Outside this person's working hours that day → shaded, no block button
+                                const slotMinD = toMinsD(slot)
+                                const offHours = !!col.win && col.win !== 'all' && (slotMinD < col.win.start || slotMinD >= col.win.end)
                                 const noSep = !!segs?.some(s => s.kind === 'top' || s.kind === 'mid')
                                 return (
                                   <div key={slot} className={`flex items-stretch min-h-[44px] group transition-opacity ${
                                     noSep ? '' : 'border-b border-gray-50'
-                                  } ${segs ? '' : blocked ? 'bg-rose-50/60' : col.off ? 'bg-gray-100' : 'hover:bg-gray-50/60'}`}>
+                                  } ${segs ? '' : blocked ? 'bg-rose-50/60' : (col.off || offHours) ? 'bg-gray-100 bg-[repeating-linear-gradient(135deg,transparent_0,transparent_6px,rgba(0,0,0,0.035)_6px,rgba(0,0,0,0.035)_12px)]' : 'hover:bg-gray-50/60'}`}>
                                     {/* Time label */}
                                     <div className="w-16 flex-shrink-0 flex items-center justify-end pr-2 py-1">
                                       <span className="text-[11px] font-semibold text-gray-400">{slot}</span>
@@ -10779,8 +10801,8 @@ export default function DeskAdmin() {
                                         ))
                                       ) : blocked ? (
                                         <div className="flex-1 flex items-center gap-2">
-                                          <span className="text-[11px] font-semibold text-rose-400 truncate">🚫 {blocked.reason || 'Blocked'}</span>
-                                          <button onClick={() => unblockTimeSlot(selectedDay, slot)}
+                                          <span className="text-[11px] font-semibold text-rose-400 truncate">🚫 {blocked.reason || 'Blocked'}{!blocked.staff && <span className="ml-1 text-[10px] font-bold text-rose-500 bg-rose-100 rounded px-1">整間店 Store</span>}</span>
+                                          <button onClick={() => unblockTimeSlot(selectedDay, slot, blocked.staff || null)}
                                             className="ml-auto text-[10px] text-gray-400 hover:text-rose-500 font-medium px-1.5 py-0.5 rounded-lg hover:bg-rose-50 transition-colors flex-shrink-0"
                                             title="Unblock">
                                             ✕
@@ -10792,17 +10814,22 @@ export default function DeskAdmin() {
                                             placeholder="Reason"
                                             className="flex-1 min-w-0 text-[11px] border border-rose-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-rose-300"
                                             autoFocus
-                                            onKeyDown={e => { if (e.key==='Enter') blockTimeSlot(selectedDay,slot,blockReason); if (e.key==='Escape') { setBlockingSlot(null); setBlockReason('') } }} />
-                                          <button onClick={() => blockTimeSlot(selectedDay,slot,blockReason)} disabled={savingBlock}
+                                            onKeyDown={e => { if (e.key==='Enter') blockTimeSlot(selectedDay,slot,blockReason, blockWholeStore ? null : (col.staffName || null)); if (e.key==='Escape') { setBlockingSlot(null); setBlockReason('') } }} />
+                                          {col.staffName && (
+                                            <label className="flex items-center gap-0.5 text-[10px] text-gray-500 flex-shrink-0 cursor-pointer" title="Block this time for everyone (online booking closed at this time)">
+                                              <input type="checkbox" checked={blockWholeStore} onChange={e => setBlockWholeStore(e.target.checked)} className="w-3 h-3" />整間店
+                                            </label>
+                                          )}
+                                          <button onClick={() => blockTimeSlot(selectedDay,slot,blockReason, blockWholeStore ? null : (col.staffName || null))} disabled={savingBlock}
                                             className="text-[10px] bg-rose-500 hover:bg-rose-600 text-white px-1.5 py-1 rounded-lg font-medium disabled:opacity-50 flex-shrink-0">
                                             {savingBlock ? '…' : '✓'}
                                           </button>
                                           <button onClick={() => { setBlockingSlot(null); setBlockReason('') }}
                                             className="text-[10px] text-gray-400 hover:text-gray-600 px-0.5 flex-shrink-0">✕</button>
                                         </div>
-                                      ) : col.off ? (
+                                      ) : (col.off || offHours) ? (
                                         <div className="flex-1 flex items-center">
-                                          <button onClick={() => startAddAppt(slot)} title="Staff is off — add anyway"
+                                          <button onClick={() => startAddAppt(slot)} title={col.off ? 'Staff is off — add anyway' : 'Outside work hours — add anyway'}
                                             className="w-5 h-5 rounded-full text-gray-400 hover:bg-gray-300 text-xs font-bold flex items-center justify-center opacity-40 hover:opacity-100">+</button>
                                         </div>
                                       ) : (
@@ -10812,9 +10839,9 @@ export default function DeskAdmin() {
                                             title="Add appointment">
                                             +
                                           </button>
-                                          <button onClick={() => { setBlockingSlot({date:selectedDay,time:slot}); setBlockReason('') }}
+                                          <button onClick={() => { setBlockingSlot({date:selectedDay,time:slot,staff:col.staffName || null}); setBlockReason(''); setBlockWholeStore(!col.staffName) }}
                                             className="flex-shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-500 text-rose-500 hover:text-white text-sm font-bold flex items-center justify-center"
-                                            title="Block this slot">
+                                            title={col.staffName ? `Block this time for ${col.label}` : 'Block this time for the whole store'}>
                                             −
                                           </button>
                                         </div>

@@ -554,7 +554,7 @@ export default function AdminPage() {
       .catch(() => setFullClientAppts([]))
   }, [calendarDetailAppt?.client_phone])
   const [calendarStaffFilter, setCalendarStaffFilter] = useState<string>('all')
-  const [blockedTimes, setBlockedTimes] = useState<{date:string;time:string;reason:string|null}[]>([])
+  const [blockedTimes, setBlockedTimes] = useState<{date:string;time:string;reason:string|null;staff?:string|null}[]>([]) // staff = one-person block
 
   // Add appointment modal state
   const [addingApptSlot, setAddingApptSlot] = useState<{date:string;time:string}|null>(null)
@@ -1128,7 +1128,7 @@ export default function AdminPage() {
       })
       const data = await res.json()
       if (data.success) {
-        setBlockedTimes(prev => [...prev.filter(b => !(b.date === date && b.time === time)), { date, time, reason: reason || null }])
+        setBlockedTimes(prev => [...prev.filter(b => !(b.date === date && b.time === time && !b.staff)), { date, time, reason: reason || null }])
         setBlockingSlot(null)
         setBlockReason('')
       }
@@ -1136,16 +1136,16 @@ export default function AdminPage() {
     finally { setSavingBlock(false) }
   }
 
-  const unblockTimeSlot = async (date: string, time: string) => {
+  const unblockTimeSlot = async (date: string, time: string, staff: string | null = null) => {
     try {
       const res = await fetch('/api/admin/blocked-times', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date, time }),
+        body: JSON.stringify({ date, time, staff }),
       })
       const data = await res.json()
       if (data.success) {
-        setBlockedTimes(prev => prev.filter(b => !(b.date === date && b.time === time)))
+        setBlockedTimes(prev => prev.filter(b => !(b.date === date && b.time === time && (b.staff || null) === (staff || null))))
       }
     } catch { /* ignore */ }
   }
@@ -3921,7 +3921,9 @@ export default function AdminPage() {
                       <div className="px-4 py-10 text-center text-sm text-gray-400">No active groomers set up yet.</div>
                     ) : daySlots.map((slot, idx) => {
                       const segs: { t: CoveredAppt; role: 'solo' | 'top' | 'mid' | 'bottom' }[] = rowSegs.get(idx) || []
-                      const blocked = blockedTimes.find(b => b.date === selectedDay && b.time === slot)
+                      // Whole-store block first; otherwise a one-person block (shown with that person's name)
+                      const blocked = blockedTimes.find(b => b.date === selectedDay && b.time === slot && !b.staff)
+                        ?? blockedTimes.find(b => b.date === selectedDay && b.time === slot)
                       const isBlocking = blockingSlot?.date === selectedDay && blockingSlot?.time === slot
 
                       return (
@@ -3998,10 +4000,10 @@ export default function AdminPage() {
                             ) : blocked ? (
                               <div className="flex-1 flex items-center gap-2">
                                 <div className="flex-1">
-                                  <span className="text-xs font-semibold text-rose-400">🚫 Blocked</span>
+                                  <span className="text-xs font-semibold text-rose-400">🚫 Blocked{blocked.staff ? ` · ${blocked.staff.split(' ')[0]} only` : ''}</span>
                                   {blocked.reason && <span className="text-xs text-rose-300 ml-1">— {blocked.reason}</span>}
                                 </div>
-                                <button onClick={() => unblockTimeSlot(selectedDay, slot)}
+                                <button onClick={() => unblockTimeSlot(selectedDay, slot, blocked.staff || null)}
                                   className="text-xs text-rose-400 border border-rose-200 px-2 py-1 rounded-lg">
                                   ✕ Unblock
                                 </button>
