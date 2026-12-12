@@ -947,12 +947,15 @@ export default function SettingsPage() {
                         <input
                           type="text"
                           placeholder="Username (for login)"
+                          autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
                           value={formData.username || ''}
                           onChange={e => setFormData(prev => ({ ...prev, username: e.target.value }))}
                           className="border border-gray-200 rounded-xl px-3 py-2 text-sm"
                         />
                         <input
-                          type="password"
+                          type="text"
+                          autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" spellCheck={false}
+                          style={{ WebkitTextSecurity: 'disc' } as React.CSSProperties}
                           placeholder="Password"
                           value={formData.password || ''}
                           onChange={e => setFormData(prev => ({ ...prev, password: e.target.value }))}
@@ -973,13 +976,16 @@ export default function SettingsPage() {
                         <input
                           type="text"
                           placeholder="Username (for login)"
+                          autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
                           value={formData.username || ''}
                           onChange={e => setFormData(prev => ({ ...prev, username: e.target.value }))}
                           className="border border-gray-200 rounded-xl px-3 py-2 text-sm"
                         />
                         <input
-                          type="password"
-                          placeholder="New password (leave blank to keep)"
+                          type="text"
+                          autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" spellCheck={false}
+                          style={{ WebkitTextSecurity: 'disc' } as React.CSSProperties}
+                          placeholder={formData.password_hash ? '已設定密碼・留空不變 Password set — leave blank to keep' : '尚未設定密碼 No password yet — type one'}
                           value={formData.password || ''}
                           onChange={e => setFormData(prev => ({ ...prev, password: e.target.value }))}
                           className="border border-gray-200 rounded-xl px-3 py-2 text-sm"
@@ -1191,6 +1197,7 @@ export default function SettingsPage() {
                       pattern="[0-9]*"
                       maxLength={8}
                       placeholder="4-digit PIN for /clock kiosk"
+                      autoComplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"
                       value={formData.clock_pin ?? ''}
                       onChange={e => {
                         const digits = e.target.value.replace(/\D/g, '').slice(0, 8)
