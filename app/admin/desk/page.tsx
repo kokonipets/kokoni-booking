@@ -1673,7 +1673,7 @@ export default function DeskAdmin() {
       const data = await res.json()
       if (data.success) {
         setStaff(prev => prev.map(st => st.id === staffId ? { ...st, special_hours: newSpecial } : st))
-        showToast('✓ Hours updated for today')
+        showToast('✓ Hours updated')
       } else {
         showToast('⚠️ Failed to save hours')
       }
@@ -10728,7 +10728,33 @@ export default function DeskAdmin() {
                             <div className={`sticky top-0 z-10 border-b border-gray-100 px-3 py-2 flex items-center gap-2 ${col.off ? 'bg-gray-200' : 'bg-white'}`}>
                               <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0 ${col.colorClass}`}>{col.icon}</div>
                               <span className="text-xs font-bold text-gray-800 truncate">{col.label}</span>
-                              {col.win && col.win !== 'all' && <span className="text-[10px] font-semibold text-sky-700 bg-sky-50 rounded-full px-1.5 py-0.5 flex-shrink-0">{fmtRangeD(col.win.start)}–{fmtRangeD(col.win.end)}</span>}
+                              {/* Work hours for this day — click to change. Same one-day override (special_hours)
+                                  as the ✎ in Recent Confirmed, so changing it in either place updates both. */}
+                              {col.staffName && (() => {
+                                const sm = staff.find(x => x.id === col.key)
+                                if (!sm) return null
+                                const hasOverride = !!sm.special_hours?.[selectedDay]
+                                const winObj = col.win && col.win !== 'all' ? col.win : null
+                                if (editingHoursStaffId === col.key) return (
+                                  <span className="flex items-center gap-1 flex-shrink-0" onClick={e => e.stopPropagation()}>
+                                    <input type="time" value={editHoursStart} onChange={e => setEditHoursStart(e.target.value)} className="text-[11px] border border-gray-300 rounded px-1 py-0.5 w-[84px]" />
+                                    <span className="text-[10px] text-gray-400">–</span>
+                                    <input type="time" value={editHoursEnd} onChange={e => setEditHoursEnd(e.target.value)} className="text-[11px] border border-gray-300 rounded px-1 py-0.5 w-[84px]" />
+                                    <button onClick={() => saveTodaysHours(col.key, selectedDay, editHoursStart, editHoursEnd)} disabled={savingHours || !editHoursStart || !editHoursEnd || editHoursEnd <= editHoursStart}
+                                      className="text-[11px] font-bold px-2 py-0.5 rounded bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50">{savingHours ? '…' : 'Save'}</button>
+                                    {hasOverride && <button onClick={() => resetTodaysHours(col.key, selectedDay)} disabled={savingHours} title="Back to their regular weekly hours"
+                                      className="text-[11px] font-semibold px-2 py-0.5 rounded bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50">Reset</button>}
+                                    <button onClick={() => setEditingHoursStaffId(null)} className="text-[11px] text-gray-400 hover:text-gray-600 px-1">✕</button>
+                                  </span>
+                                )
+                                return (
+                                  <button onClick={() => { setEditingHoursStaffId(col.key); setEditHoursStart(winObj ? minToHHMM(winObj.start) : '09:00'); setEditHoursEnd(winObj ? minToHHMM(winObj.end) : '17:00') }}
+                                    title="Change this day's hours"
+                                    className={`text-[10px] font-semibold rounded-full px-1.5 py-0.5 flex-shrink-0 hover:underline ${winObj ? 'text-sky-700 bg-sky-50' : col.win === 'all' ? 'text-gray-500 bg-gray-100' : 'text-rose-500 bg-rose-50'}`}>
+                                    {winObj ? `${fmtRangeD(winObj.start)}–${fmtRangeD(winObj.end)}` : col.win === 'all' ? 'All day' : 'Off · set hours'}{hasOverride && ' ✎'}
+                                  </button>
+                                )
+                              })()}
                               {col.off && <span className="text-[10px] font-bold text-gray-500 bg-gray-300/70 rounded-full px-2 py-0.5 flex-shrink-0">Off</span>}
                               <span className="text-[10px] font-semibold text-gray-400 ml-auto flex-shrink-0">{col.appts.length} appt{col.appts.length!==1?'s':''}</span>
                             </div>
