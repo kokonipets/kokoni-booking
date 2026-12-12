@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { createSupabaseServer } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store' // never reuse a saved database result
+export const revalidate = 0
 
 // GET /api/admin/timesheet?from=YYYY-MM-DD&to=YYYY-MM-DD&staff_id=...
 // Returns per-staff per-day hours within a date range (inclusive).

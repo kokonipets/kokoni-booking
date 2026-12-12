@@ -3,6 +3,8 @@ import { createSupabaseServer } from '@/lib/supabase'
 import twilio from 'twilio'
 
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store' // never reuse a saved database result
+export const revalidate = 0
 
 function toTenDigits(num: string): string {
   const digits = num.replace(/\D/g, '')

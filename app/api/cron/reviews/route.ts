@@ -3,6 +3,8 @@ import { createClient } from '@supabase/supabase-js'
 import { sendSMS } from '@/lib/sms'
 
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store' // never reuse a saved database result
+export const revalidate = 0
 
 export async function GET(request: NextRequest) {
   // Verify cron secret

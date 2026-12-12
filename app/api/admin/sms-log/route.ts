@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server'
 import { createSupabaseServer } from '@/lib/supabase'
 import { getSmsMode } from '@/lib/sms'
 
+export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store' // never reuse a saved database result
+export const revalidate = 0
+
 export async function GET(req: Request) {
   const url = new URL(req.url)
   const limit = Math.min(parseInt(url.searchParams.get('limit') ?? '100', 10), 500)

@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { createSupabaseServer } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store' // never reuse a saved database result
+export const revalidate = 0
 
 // GET /api/clock/status
 // Returns current status ("in" | "on_break" | "out") for every active staff member,
