@@ -89,6 +89,7 @@ const DASHBOARD_TABS = [
   { key: 'reports',    label: 'Reports' },
   { key: 'settings',   label: 'Settings' },
   { key: 'timesheet',  label: 'Timesheet' },
+  { key: 'team_schedule', label: 'Team Schedule' },
   { key: 'cashier_logins', label: 'Cashier Sign-Ins' },
   { key: 'daily_close', label: 'Daily Close' },
 ]

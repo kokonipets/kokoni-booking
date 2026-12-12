@@ -6035,6 +6035,7 @@ export default function DeskAdmin() {
                 {group('客人預約 Appointments', A, [
                   navBtn('requests', A), navBtn('staff_cal', A), navBtn('calendar', A), navBtn('today', A),
                   navBtn('intake', A), navBtn('deleted_noshow', A), navBtn('blocklist', A),
+                  link('/admin/team-schedule', 'Team Schedule 員工班表', A, { gate: 'team_schedule' }),
                 ])}
                 {group('客人資料 Clients', K, [
                   navBtn('clients', K), navBtn('not_opted_in', K), navBtn('vaccines', K),
