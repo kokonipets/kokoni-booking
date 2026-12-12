@@ -510,7 +510,6 @@ export default function DeskAdmin() {
   // staff = name of the one person blocked; missing/null = the whole store
   const [blockedTimes, setBlockedTimes] = useState<{date:string;time:string;reason:string|null;staff?:string|null}[]>([])
   const [blockingSlot, setBlockingSlot] = useState<{date:string;time:string;staff?:string|null}|null>(null)
-  const [blockWholeStore, setBlockWholeStore] = useState(false) // block form: whole store instead of just this person
   const [blockReason, setBlockReason] = useState('')
   const [savingBlock, setSavingBlock] = useState(false)
 
@@ -1869,7 +1868,6 @@ export default function DeskAdmin() {
         setBlockedTimes(prev => [...prev.filter(b => !(b.date === date && b.time === time && (b.staff || null) === staff)), { date, time, reason: reason || null, ...(staff ? { staff } : {}) }])
         setBlockingSlot(null)
         setBlockReason('')
-        setBlockWholeStore(false)
         showToast(staff ? `Blocked for ${staff.split(' ')[0]}.` : 'Time slot blocked for the whole store.')
       }
     } catch { showToast('⚠️ Error blocking slot') }
@@ -10814,14 +10812,9 @@ export default function DeskAdmin() {
                                             placeholder="Reason"
                                             className="flex-1 min-w-0 text-[11px] border border-rose-200 rounded-lg px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-rose-300"
                                             autoFocus
-                                            onKeyDown={e => { if (e.key==='Enter') blockTimeSlot(selectedDay,slot,blockReason, blockWholeStore ? null : (col.staffName || null)); if (e.key==='Escape') { setBlockingSlot(null); setBlockReason('') } }} />
-                                          {col.staffName && (
-                                            <label className="flex items-center gap-0.5 text-[10px] text-gray-500 flex-shrink-0 cursor-pointer" title="Block this time for everyone (online booking closed at this time)">
-                                              <input type="checkbox" checked={blockWholeStore} onChange={e => setBlockWholeStore(e.target.checked)} className="w-3 h-3" />整間店
-                                            </label>
-                                          )}
-                                          <button onClick={() => blockTimeSlot(selectedDay,slot,blockReason, blockWholeStore ? null : (col.staffName || null))} disabled={savingBlock}
-                                            className="text-[10px] bg-rose-500 hover:bg-rose-600 text-white px-1.5 py-1 rounded-lg font-medium disabled:opacity-50 flex-shrink-0">
+                                            onKeyDown={e => { if (e.key==='Enter') blockTimeSlot(selectedDay,slot,blockReason, col.staffName || null); if (e.key==='Escape') { setBlockingSlot(null); setBlockReason('') } }} />
+                                          <button onClick={() => blockTimeSlot(selectedDay,slot,blockReason, col.staffName || null)} disabled={savingBlock}
+                                            className="text-sm bg-rose-500 hover:bg-rose-600 text-white w-8 h-8 rounded-lg font-bold disabled:opacity-50 flex-shrink-0 flex items-center justify-center" title="Block">
                                             {savingBlock ? '…' : '✓'}
                                           </button>
                                           <button onClick={() => { setBlockingSlot(null); setBlockReason('') }}
@@ -10839,7 +10832,7 @@ export default function DeskAdmin() {
                                             title="Add appointment">
                                             +
                                           </button>
-                                          <button onClick={() => { setBlockingSlot({date:selectedDay,time:slot,staff:col.staffName || null}); setBlockReason(''); setBlockWholeStore(!col.staffName) }}
+                                          <button onClick={() => { setBlockingSlot({date:selectedDay,time:slot,staff:col.staffName || null}); setBlockReason('') }}
                                             className="flex-shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-500 text-rose-500 hover:text-white text-sm font-bold flex items-center justify-center"
                                             title={col.staffName ? `Block this time for ${col.label}` : 'Block this time for the whole store'}>
                                             −
