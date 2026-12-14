@@ -1,8 +1,9 @@
 // Weekly payroll statement PDF for hourly staff (e.g. Amber), in the same Kokoni style as the
 // groomer payroll PDF. Shows regular hours, overtime (over 8h/day at 1.5×) and pay per day.
 import { hourlyDayPay, hourlyPeriodPay, OT_MULTIPLIER } from './hourlyPay'
+import { workSegments } from './punchSegments'
 
-type Day = { date: string; work_minutes: number; break_minutes: number; sessions: { start: string; end: string | null }[] }
+type Day = { date: string; work_minutes: number; break_minutes: number; sessions: { start: string; end: string | null; breaks?: { start: string; end: string | null }[] }[] }
 
 const TZ = 'America/Los_Angeles'
 const BLUE: [number, number, number] = [28, 79, 149]
@@ -120,7 +121,7 @@ async function buildHourlyPayrollPdf(opts: HourlyPdfOpts) {
   dy = header(dy)
   days.forEach((d, i) => {
     const p = hourlyDayPay(d.work_minutes, rateOf(d.date))
-    const lines = d.sessions.length ? d.sessions.map(s => `${fmtTime(s.start)} – ${s.end ? fmtTime(s.end) : 'not clocked out'}`) : ['—']
+    const lines = d.sessions.length ? d.sessions.flatMap(s => workSegments(s)).map(s => `${fmtTime(s.start)} – ${s.end ? fmtTime(s.end) : 'not clocked out'}`) : ['—']
     const h = Math.max(mixed ? 32 : 22, 8 + lines.length * 13)
     if (dy + h > H - 70) { doc.addPage(); dy = header(M) }
     if (i % 2 === 1) { doc.setFillColor(247, 250, 254); doc.rect(M, dy, tableW, h, 'F') }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { hourlyDayPay, hourlyPeriodPay, hourlyRateOn, OT_MULTIPLIER, type HourlyRateRow } from '@/lib/hourlyPay'
 import { downloadHourlyPayrollPdf, hourlyPayrollPdfBlob } from '@/lib/hourlyPayrollPdf'
+import { workSegments } from '@/lib/punchSegments'
 
 // What a saved ("paid") weekly statement looks like to this box
 export type HourlySavedStatement = { total: number; sent_at?: string | null; sent_by?: string | null }
@@ -22,7 +23,7 @@ type Props = {
 
 const TZ = 'America/Los_Angeles'
 
-type Day = { date: string; work_minutes: number; break_minutes: number; sessions: { start: string; end: string | null }[] }
+type Day = { date: string; work_minutes: number; break_minutes: number; sessions: { start: string; end: string | null; breaks?: { start: string; end: string | null }[] }[] }
 type Row = { staff_id: string; name: string; role: string; hourly_rate: number | null; hourly_rate_history?: HourlyRateRow[]; pay_type: string | null; days: Day[] }
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -154,7 +155,7 @@ export default function HourlyWeeklyPayroll({ findSaved, onConfirmPay }: Props =
                     <tr key={d.date} className="border-b border-gray-100 align-top">
                       <td className="px-4 py-2">{fmtDay(d.date)}</td>
                       <td className="px-2 py-2">
-                        {d.sessions.map((s, i) => <div key={i}>{fmtTime(s.start)} – {s.end ? fmtTime(s.end) : <span className="text-rose-600 font-semibold">not clocked out 未打下班卡</span>}</div>)}
+                        {d.sessions.flatMap(s => workSegments(s)).map((s, i) => <div key={i}>{fmtTime(s.start)} – {s.end ? fmtTime(s.end) : <span className="text-rose-600 font-semibold">not clocked out 未打下班卡</span>}</div>)}
                       </td>
                       <td className="text-right px-2 py-2 tabular-nums">{fmtH(d.work_minutes)}</td>
                       <td className="text-right px-2 py-2 tabular-nums">{fmtH(p.regMinutes)}</td>

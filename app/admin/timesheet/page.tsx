@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useAdminGuard } from '@/lib/useAdminGuard'
 
-type PunchSession = { start: string; end: string | null }
+import { workSegments } from '@/lib/punchSegments'
+
+type PunchSession = { start: string; end: string | null; breaks?: { start: string; end: string | null }[] }
 type DayRow = { date: string; work_minutes: number; break_minutes: number; sessions: PunchSession[] }
 type StaffReport = {
   staff_id: string
@@ -207,14 +209,17 @@ export default function TimesheetPage() {
                           <div>
                             {d.sessions.length > 0 && (
                               <div className="text-[10px] text-sky-600 leading-tight mb-0.5">
-                                {d.sessions.map((s, i) => (
+                                {d.sessions.flatMap(s => workSegments(s)).map((s, i) => (
                                   <div key={i}>{fmtTime(s.start)}–{s.end ? fmtTime(s.end) : 'now'}</div>
                                 ))}
                               </div>
                             )}
                             <div>{(d.work_minutes / 60).toFixed(2)}h</div>
                             {d.break_minutes > 0 && (
-                              <div className="text-[10px] text-gray-400">br {fmtHM(d.break_minutes)}</div>
+                              <div className="text-[10px] text-gray-400">break {fmtHM(d.break_minutes)}{(() => {
+                                const brs = d.sessions.flatMap(s => s.breaks || []).filter(b => b.start)
+                                return brs.length ? ` (${brs.map(b => `${fmtTime(b.start)}–${b.end ? fmtTime(b.end) : 'now'}`).join(', ')})` : ''
+                              })()}</div>
                             )}
                           </div>
                         ) : (

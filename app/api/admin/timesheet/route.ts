@@ -77,7 +77,7 @@ export async function GET(req: Request) {
       // attributed to the day it started on.
       const daySessions = sessions
         .filter(sess => localDateStr(sess.start, tz) === dateStr)
-        .map(sess => ({ start: sess.start, end: sess.end }))
+        .map(sess => ({ start: sess.start, end: sess.end, breaks: sess.breaks })) // breaks: shown as a gap in the day
       return {
         date: dateStr,
         work_minutes: Math.max(0, Math.round(mins)),
