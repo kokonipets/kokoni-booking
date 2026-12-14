@@ -10859,7 +10859,7 @@ export default function DeskAdmin() {
                                             title="Add appointment">
                                             +
                                           </button>
-                                          <button onClick={() => { setBlockingSlot({date:selectedDay,time:slot,staff:col.staffName || null}); setBlockReason('') }}
+                                          <button onClick={() => blockTimeSlot(selectedDay, slot, '', col.staffName || null)} disabled={savingBlock} /* one tap — no reason box (it didn't fit on phones) */
                                             className="flex-shrink-0 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-500 text-rose-500 hover:text-white text-sm font-bold flex items-center justify-center"
                                             title={col.staffName ? `Block this time for ${col.label}` : 'Block this time for the whole store'}>
                                             −
