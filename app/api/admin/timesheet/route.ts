@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createSupabaseServer } from '@/lib/supabase'
+import { loadHourlyRateHistory } from '@/lib/hourlyRateHistory'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store' // never reuse a saved database result
@@ -63,6 +64,7 @@ export async function GET(req: Request) {
 
   // Build day buckets per staff
   const days = enumerateDates(from, to)
+  const hourlyHist = await loadHourlyRateHistory(sb) // dated hourly rates → payroll pays each day at that day's rate
   const report = (staff ?? []).map(s => {
     const sPunches = byStaff.get(s.id) ?? []
     const sessions = buildSessions(sPunches)
@@ -89,6 +91,7 @@ export async function GET(req: Request) {
       name: s.name,
       role: s.role,
       hourly_rate: (s as { hourly_rate?: number | null }).hourly_rate ?? null,
+      hourly_rate_history: hourlyHist[s.id] ?? [],
       pay_type: (s as { pay_type?: string | null }).pay_type ?? null,
       total_minutes: total,
       total_hours: +(total / 60).toFixed(2),

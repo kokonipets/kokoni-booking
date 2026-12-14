@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { hourlyDayPay, hourlyPeriodPay, OT_MULTIPLIER } from '@/lib/hourlyPay'
+import { hourlyDayPay, hourlyPeriodPay, hourlyRateOn, OT_MULTIPLIER, type HourlyRateRow } from '@/lib/hourlyPay'
 import { downloadHourlyPayrollPdf, hourlyPayrollPdfBlob } from '@/lib/hourlyPayrollPdf'
 
 // What a saved ("paid") weekly statement looks like to this box
@@ -23,7 +23,7 @@ type Props = {
 const TZ = 'America/Los_Angeles'
 
 type Day = { date: string; work_minutes: number; break_minutes: number; sessions: { start: string; end: string | null }[] }
-type Row = { staff_id: string; name: string; role: string; hourly_rate: number | null; pay_type: string | null; days: Day[] }
+type Row = { staff_id: string; name: string; role: string; hourly_rate: number | null; hourly_rate_history?: HourlyRateRow[]; pay_type: string | null; days: Day[] }
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const addDays = (s: string, n: number) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d) }
@@ -88,9 +88,14 @@ export default function HourlyWeeklyPayroll({ findSaved, onConfirmPay }: Props =
       {rows && rows.length === 0 && <p className="mt-3 text-sm text-gray-400">No hourly staff. 沒有時薪員工。</p>}
 
       {rows?.map(r => {
-        const rate = Number(r.hourly_rate)
         const days = r.days
-        const tot = hourlyPeriodPay(days, rate)
+        // Each day is paid at the rate in force that day (a raise mid-week only applies from its start date)
+        const rateOf = (date: string) => hourlyRateOn(Number(r.hourly_rate) || 0, r.hourly_rate_history, date)
+        const rate = rateOf(weekEnd)
+        const weekRates = Array.from(new Set(days.filter(d => d.work_minutes > 0).map(d => rateOf(d.date))))
+        const mixedRates = weekRates.length > 1
+        const rateLabel = mixedRates ? weekRates.map(x => fmt$(x)).join(' → ') : fmt$(weekRates[0] ?? rate)
+        const tot = hourlyPeriodPay(days, rateOf)
         const totMin = tot.totalMinutes
         const total = tot.pay
         const stillIn = days.some(d => d.sessions.some(s => !s.end))
@@ -103,7 +108,7 @@ export default function HourlyWeeklyPayroll({ findSaved, onConfirmPay }: Props =
           if (saved && !confirm(`${r.name} was already paid for this week (${fmt$(Number(saved.total))}). Save again and replace the statement?`)) return
           setBusy(r.staff_id)
           try {
-            const pdf = await hourlyPayrollPdfBlob({ name: r.name, rate, weekStart, weekEnd, payDate, days })
+            const pdf = await hourlyPayrollPdfBlob({ name: r.name, rate, rateFor: rateOf, weekStart, weekEnd, payDate, days })
             await onConfirmPay({
               name: r.name, staffId: r.staff_id, weekStart, weekEnd, payDate, total, pdf,
               summary: { kind: 'hourly', hours: Math.round(totMin / 60 * 100) / 100, regHours: Math.round(tot.regMinutes / 60 * 100) / 100, otHours: Math.round(tot.otMinutes / 60 * 100) / 100, hourlyRate: rate, hourlyPay: total },
@@ -114,9 +119,9 @@ export default function HourlyWeeklyPayroll({ findSaved, onConfirmPay }: Props =
         return (
           <div key={r.staff_id} className="mt-4 border border-gray-200 rounded-xl overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 bg-amber-50">
-              <div className="font-semibold text-gray-800">{r.name} <span className="text-xs text-gray-500">{fmt$(rate)}/hr</span></div>
+              <div className="font-semibold text-gray-800">{r.name} <span className="text-xs text-gray-500">{rateLabel}/hr</span></div>
               <div className="flex items-center gap-3">
-                <button onClick={() => downloadHourlyPayrollPdf({ name: r.name, rate, weekStart, weekEnd, payDate: payDateFor(weekEnd), days })}
+                <button onClick={() => downloadHourlyPayrollPdf({ name: r.name, rate, rateFor: rateOf, weekStart, weekEnd, payDate: payDateFor(weekEnd), days })}
                   className="px-3 py-1.5 bg-white border border-amber-300 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg">📄 PDF</button>
                 {onConfirmPay && (
                   <div className="text-right">
@@ -144,7 +149,7 @@ export default function HourlyWeeklyPayroll({ findSaved, onConfirmPay }: Props =
               </tr></thead>
               <tbody>
                 {days.filter(d => d.work_minutes > 0 || d.sessions.length).map(d => {
-                  const p = hourlyDayPay(d.work_minutes, rate)
+                  const p = hourlyDayPay(d.work_minutes, rateOf(d.date))
                   return (
                     <tr key={d.date} className="border-b border-gray-100 align-top">
                       <td className="px-4 py-2">{fmtDay(d.date)}</td>
@@ -154,7 +159,7 @@ export default function HourlyWeeklyPayroll({ findSaved, onConfirmPay }: Props =
                       <td className="text-right px-2 py-2 tabular-nums">{fmtH(d.work_minutes)}</td>
                       <td className="text-right px-2 py-2 tabular-nums">{fmtH(p.regMinutes)}</td>
                       <td className={`text-right px-2 py-2 tabular-nums ${p.otMinutes > 0 ? 'text-orange-600 font-semibold' : 'text-gray-300'}`}>{p.otMinutes > 0 ? fmtH(p.otMinutes) : '—'}</td>
-                      <td className="text-right px-4 py-2 tabular-nums font-semibold">{fmt$(p.pay)}</td>
+                      <td className="text-right px-4 py-2 tabular-nums font-semibold">{fmt$(p.pay)}{mixedRates && <div className="text-[10px] font-normal text-gray-400">@ {fmt$(rateOf(d.date))}/hr</div>}</td>
                     </tr>
                   )
                 })}
@@ -163,8 +168,8 @@ export default function HourlyWeeklyPayroll({ findSaved, onConfirmPay }: Props =
             </table>
             </div>
             <div className="px-4 py-3 bg-gray-50 text-sm space-y-0.5">
-              <div>Regular 正常時數: <b>{(tot.regMinutes / 60).toFixed(2)} h</b> × {fmt$(rate)} = <b>{fmt$(tot.regPay)}</b></div>
-              <div className={tot.otMinutes > 0 ? 'text-orange-700' : 'text-gray-400'}>Overtime 加班 (over 8h/day 每天超過8小時, {OT_MULTIPLIER}×): <b>{(tot.otMinutes / 60).toFixed(2)} h</b> × {fmt$(rate * OT_MULTIPLIER)} = <b>{fmt$(tot.otPay)}</b></div>
+              <div>Regular 正常時數: <b>{(tot.regMinutes / 60).toFixed(2)} h</b>{mixedRates ? ` (rate changed this week 本週時薪有調整: ${rateLabel})` : ` × ${fmt$(rate)}`} = <b>{fmt$(tot.regPay)}</b></div>
+              <div className={tot.otMinutes > 0 ? 'text-orange-700' : 'text-gray-400'}>Overtime 加班 (over 8h/day 每天超過8小時, {OT_MULTIPLIER}×): <b>{(tot.otMinutes / 60).toFixed(2)} h</b>{mixedRates ? '' : ` × ${fmt$(rate * OT_MULTIPLIER)}`} = <b>{fmt$(tot.otPay)}</b></div>
               <div className="pt-1 border-t border-gray-200 mt-1">Total 合計: <b>{fmtH(totMin)}</b> ({(totMin / 60).toFixed(2)} h) → Gross pay 稅前薪資 <b>{fmt$(total)}</b></div>
             </div>
             {stillIn && <p className="px-4 pb-3 text-xs text-rose-600">⚠️ Still clocked in — total will change. 還沒打下班卡，總額會變動。</p>}

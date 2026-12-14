@@ -19,7 +19,8 @@ const fmtDate = (iso: string) => { const [y, m, d] = iso.split('-'); return `${m
 const fmtDay = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' })
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })
 
-export type HourlyPdfOpts = { name: string; rate: number; weekStart: string; weekEnd: string; payDate: string; days: Day[] }
+// rateFor: the rate in force on each date (when the rate changed); rate = the rate shown when it didn't
+export type HourlyPdfOpts = { name: string; rate: number; rateFor?: (date: string) => number; weekStart: string; weekEnd: string; payDate: string; days: Day[] }
 
 export const hourlyPdfFileName = (o: { name: string; weekStart: string; weekEnd: string }) =>
   `Payroll_${o.name.replace(/[^\w]+/g, '_')}_${o.weekStart}_to_${o.weekEnd}.pdf`
@@ -41,7 +42,15 @@ async function buildHourlyPayrollPdf(opts: HourlyPdfOpts) {
   const { patchCjkText } = await import('./pdfCjk')
   const { name, rate, weekStart, weekEnd, payDate } = opts
   const days = opts.days.filter(d => d.work_minutes > 0 || d.sessions.length)
-  const tot = hourlyPeriodPay(days, rate)
+  const rateOf = opts.rateFor ?? (() => rate)
+  const tot = hourlyPeriodPay(days, rateOf)
+  // Rate changed during this week → show each rate and the day it started
+  const dayRates = days.filter(d => d.work_minutes > 0).map(d => ({ date: d.date, r: rateOf(d.date) }))
+  const distinct = Array.from(new Set(dayRates.map(x => x.r)))
+  const mixed = distinct.length > 1
+  const rateText = mixed
+    ? dayRates.filter((x, i) => i === 0 || x.r !== dayRates[i - 1].r).map((x, i) => i === 0 ? `${money(x.r)}/hr` : `${money(x.r)}/hr from ${fmtDay(x.date)}`).join(' → ')
+    : `${money(distinct[0] ?? rate)}/hr`
 
   const doc = patchCjkText(new jsPDF({ unit: 'pt', format: 'letter' }))
   const W = doc.internal.pageSize.getWidth()
@@ -65,7 +74,7 @@ async function buildHourlyPayrollPdf(opts: HourlyPdfOpts) {
   doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.text(name, M, y)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...GREY)
   doc.text(`Work week (Sun–Sat): ${weekStart} to ${weekEnd}   ·   Pay date: ${payDate}`, M, y + 16)
-  doc.text(`Hourly rate: ${money(rate)}/hr   ·   Overtime: hours over 8 in a day × ${OT_MULTIPLIER} (${money(rate * OT_MULTIPLIER)}/hr)`, M, y + 30)
+  doc.text(mixed ? `Hourly rate: ${rateText}   ·   Overtime: hours over 8 in a day × ${OT_MULTIPLIER}` : `Hourly rate: ${rateText}   ·   Overtime: hours over 8 in a day × ${OT_MULTIPLIER} (${money((distinct[0] ?? rate) * OT_MULTIPLIER)}/hr)`, M, y + 30)
   const chipW = 170, chipH = 56, chipX = W - M - chipW, chipY = y - 18
   doc.setFillColor(...LIGHT); doc.roundedRect(chipX, chipY, chipW, chipH, 8, 8, 'F')
   doc.setTextColor(...BLUE); doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
@@ -78,8 +87,8 @@ async function buildHourlyPayrollPdf(opts: HourlyPdfOpts) {
   y += 12
   const rowH = 24
   const rows: [string, string, string][] = [
-    ['Regular hours (up to 8h per day)', `${hrs(tot.regMinutes)} h × ${money(rate)}`, money(tot.regPay)],
-    [`Overtime hours (over 8h per day, ${OT_MULTIPLIER}×)`, `${hrs(tot.otMinutes)} h × ${money(rate * OT_MULTIPLIER)}`, money(tot.otPay)],
+    ['Regular hours (up to 8h per day)', mixed ? `${hrs(tot.regMinutes)} h (see daily rates)` : `${hrs(tot.regMinutes)} h × ${money(distinct[0] ?? rate)}`, money(tot.regPay)],
+    [`Overtime hours (over 8h per day, ${OT_MULTIPLIER}×)`, mixed ? `${hrs(tot.otMinutes)} h (see daily rates)` : `${hrs(tot.otMinutes)} h × ${money((distinct[0] ?? rate) * OT_MULTIPLIER)}`, money(tot.otPay)],
   ]
   rows.forEach((r, i) => {
     const ry = y + i * rowH
@@ -110,9 +119,9 @@ async function buildHourlyPayrollPdf(opts: HourlyPdfOpts) {
   }
   dy = header(dy)
   days.forEach((d, i) => {
-    const p = hourlyDayPay(d.work_minutes, rate)
+    const p = hourlyDayPay(d.work_minutes, rateOf(d.date))
     const lines = d.sessions.length ? d.sessions.map(s => `${fmtTime(s.start)} – ${s.end ? fmtTime(s.end) : 'not clocked out'}`) : ['—']
-    const h = Math.max(22, 8 + lines.length * 13)
+    const h = Math.max(mixed ? 32 : 22, 8 + lines.length * 13)
     if (dy + h > H - 70) { doc.addPage(); dy = header(M) }
     if (i % 2 === 1) { doc.setFillColor(247, 250, 254); doc.rect(M, dy, tableW, h, 'F') }
     doc.setTextColor(...INK); doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5)
@@ -124,6 +133,7 @@ async function buildHourlyPayrollPdf(opts: HourlyPdfOpts) {
     doc.text(p.otMinutes > 0 ? hrs(p.otMinutes) : '—', cols.ot, dy + 15, { align: 'right' })
     doc.setTextColor(...INK); doc.setFont('helvetica', 'bold')
     doc.text(money(p.pay), cols.pay, dy + 15, { align: 'right' })
+    if (mixed) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...GREY); doc.text(`@ ${money(rateOf(d.date))}/hr`, cols.pay, dy + 26, { align: 'right' }) }
     dy += h
   })
   if (days.length === 0) { doc.setTextColor(...GREY); doc.setFont('helvetica', 'italic'); doc.setFontSize(9); doc.text('No clocked hours this week.', M + 8, dy + 14) }

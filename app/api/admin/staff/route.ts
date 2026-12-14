@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { loadRateHistory, ratesOn } from '@/lib/commission'
+import { loadHourlyRateHistory } from '@/lib/hourlyRateHistory'
+import { hourlyRateOn } from '@/lib/hourlyPay'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -23,11 +25,15 @@ export async function GET() {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   // Attach each person's effective-dated rate history (payroll uses the rate in force on each date)
   const hist = await loadRateHistory(supabase)
+  const hourlyHist = await loadHourlyRateHistory(supabase) // dated hourly rates
   // staff.commission_percent / tip_percent only change when someone saves the staff form, so a raise scheduled for a future
   // date would keep showing the old rate after that date arrives. Report the rate actually in force today instead.
   const todayLA = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
   return NextResponse.json({
-    staff: (data ?? []).map((m: { id: string; commission_percent?: number | null; tip_percent?: number | null }) => {
+    staff: (data ?? []).map((m0: { id: string; commission_percent?: number | null; tip_percent?: number | null; hourly_rate?: number | null }) => {
+      // Hourly rate actually in force today, plus its dated history (payroll pays each day at that day's rate)
+      const hh = hourlyHist[m0.id] ?? []
+      const m = hh.length ? { ...m0, hourly_rate: hourlyRateOn(Number(m0.hourly_rate) || 0, hh, todayLA), hourly_rate_history: hh } : { ...m0, hourly_rate_history: hh }
       const h = hist[m.id] ?? []
       if (!h.length) return { ...m, rate_history: h }
       const r = ratesOn({ commission_percent: m.commission_percent, tip_percent: m.tip_percent, rate_history: h }, todayLA)

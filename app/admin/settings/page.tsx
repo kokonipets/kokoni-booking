@@ -23,6 +23,7 @@ type StaffMember = {
   commission_percent: number
   tip_percent: number
   rate_history?: { effective_from: string; commission_percent: number; tip_percent: number }[]
+  hourly_rate_history?: { effective_from: string; rate: number }[] // dated hourly rates (earlier days keep the old rate)
   clock_pin?: string
   work_hours: Record<string, { start: string; end: string }>
   days_off: string[]
@@ -142,6 +143,21 @@ export default function SettingsPage() {
   const [formData, setFormData] = useState<Partial<StaffMember> & { password?: string; payTypeChosen?: boolean }>({})
   // Date a changed Commission % / Tip % starts to apply (earlier payroll keeps the old rate). Blank = today.
   const [ratesEffectiveFrom, setRatesEffectiveFrom] = useState('')
+  // Date a changed hourly rate starts (earlier days keep the old rate). Blank = today.
+  const [hourlyEffectiveFrom, setHourlyEffectiveFrom] = useState('')
+  const deleteHourlyRate = async (effectiveFrom: string) => {
+    if (!editingId) return
+    if (!confirm(`刪除這筆時薪（${effectiveFrom} 起）？Delete the hourly rate starting ${effectiveFrom}? Earlier rates stay.`)) return
+    try {
+      const res = await fetch(`/api/admin/staff/${editingId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ delete_hourly_rate_effective_from: effectiveFrom }) })
+      const out = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(out.error || 'Failed')
+      const r2 = await fetch('/api/admin/staff', { cache: 'no-store' }).then(r => r.json()).catch(() => ({}))
+      const fresh = (r2.staff || []).find((x: StaffMember) => x.id === editingId)
+      if (fresh) { setStaff(r2.staff); setFormData(prev => ({ ...prev, hourly_rate: fresh.hourly_rate, hourly_rate_history: fresh.hourly_rate_history })) }
+      setSavingMessage({ type: 'success', text: '✅ Hourly rate removed' })
+    } catch (e) { setSavingMessage({ type: 'error', text: `Could not remove: ${e instanceof Error ? e.message : 'error'}` }) }
+  }
   // "Create a new pay rate" mini-form (applies from its start date forward; old rates stay in the history)
   const [newRateC, setNewRateC] = useState('')
   const [newRateT, setNewRateT] = useState('')
@@ -672,6 +688,7 @@ export default function SettingsPage() {
             commission_percent: typeof formData.commission_percent === 'number' ? formData.commission_percent : 0,
             tip_percent: typeof formData.tip_percent === 'number' ? formData.tip_percent : 0,
             rates_effective_from: ratesEffectiveFrom || undefined,
+            hourly_rate_effective_from: hourlyEffectiveFrom || undefined,
             clock_pin: formData.clock_pin ?? null,
             work_hours: cleanWorkHours(formData.work_hours),
             days_off: formData.days_off,
@@ -696,6 +713,7 @@ export default function SettingsPage() {
         await loadStaff()
         setEditingId(null)
         setRatesEffectiveFrom('')
+        setHourlyEffectiveFrom('')
         setSavingButton('staff_done')
         setTimeout(() => { setSavingButton(null); setSavingMessage(null) }, 2000)
         setSavingMessage({ type: 'success', text: '✅ Staff updated!' })
@@ -796,6 +814,7 @@ export default function SettingsPage() {
       password: '',
     })
     setEditingId(member.id)
+    setHourlyEffectiveFrom('')
     setShowForm(true)
   }
 
@@ -1066,6 +1085,38 @@ export default function SettingsPage() {
                         className="flex-1 text-sm focus:outline-none"
                       />
                       <span className="text-xs text-gray-400 ml-1">/ hr</span>
+                    </div>
+                  )}
+                  {effPayType(formData) !== 'commission' && editingId && (
+                    <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[11px] font-semibold text-amber-800">新時薪開始日 New rate starts</span>
+                        <input type="date" value={hourlyEffectiveFrom} onChange={e => setHourlyEffectiveFrom(e.target.value)}
+                          className="text-xs border border-amber-200 rounded-lg px-2 py-1 bg-white" />
+                        <span className="text-[10px] text-amber-700">留空 = 今天 Blank = today · 改上面的時薪再按 Save</span>
+                      </div>
+                      <p className="text-[10px] text-amber-700 mt-1">以前的天數維持舊時薪，新時薪只從開始日起算。 Earlier days keep the old rate.</p>
+                      {(formData.hourly_rate_history?.length ?? 0) > 0 && (() => {
+                        const h = (formData.hourly_rate_history || []).slice().sort((a, b) => a.effective_from.localeCompare(b.effective_from))
+                        const fd = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                        return (
+                          <div className="mt-2 rounded-lg border border-amber-200 bg-white divide-y divide-amber-100 text-[11px]">
+                            {h.map((r, idx) => {
+                              const last = idx === h.length - 1
+                              const from = r.effective_from <= '2001-01-01' ? '原本 Original' : `${fd(r.effective_from)} 起 from`
+                              const to = last ? '至今 now' : `到 until ${fd(new Date(new Date(h[idx + 1].effective_from + 'T12:00:00').getTime() - 86400000).toISOString().slice(0, 10))}`
+                              return (
+                                <div key={r.effective_from} className={`flex items-center justify-between px-2 py-1 ${last ? 'font-semibold bg-amber-50/60' : ''}`}>
+                                  <span>{from} · {to}</span>
+                                  <span>${Number(r.rate).toFixed(2)}/hr{r.effective_from > '2001-01-01' && (
+                                    <button type="button" onClick={() => deleteHourlyRate(r.effective_from)} className="ml-2 text-red-400 hover:text-red-600 font-bold" title="Delete this rate">✕</button>
+                                  )}</span>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )
+                      })()}
                     </div>
                   )}
                   {effPayType(formData) === 'commission' && (

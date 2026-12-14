@@ -17,10 +17,23 @@ export function hourlyDayPay(workMinutes: number, rate: number): HourlyDayPay {
   return { regMinutes, otMinutes, regPay, otPay, pay: cents(regPay + otPay) }
 }
 
-export function hourlyPeriodPay(days: { work_minutes?: number; minutes?: number }[], rate: number) {
+// Dated hourly rates: the rate with the latest effective_from on or before the date applies.
+// Dates before the first entry use the first entry. No history → the staff member's current rate.
+export type HourlyRateRow = { effective_from: string; rate: number }
+export function hourlyRateOn(current: number, history: HourlyRateRow[] | null | undefined, date: string): number {
+  const h = (history || []).slice().sort((a, b) => a.effective_from.localeCompare(b.effective_from))
+  if (!h.length) return Number(current) || 0
+  let pick = h[0]
+  for (const r of h) if (r.effective_from <= date) pick = r
+  return Number(pick.rate) || 0
+}
+
+// rate: one rate for every day, or a function giving the rate for each day's date
+export function hourlyPeriodPay(days: { date?: string; work_minutes?: number; minutes?: number }[], rate: number | ((date: string) => number)) {
   let regMinutes = 0, otMinutes = 0, regPay = 0, otPay = 0
   for (const d of days) {
-    const p = hourlyDayPay(d.work_minutes ?? d.minutes ?? 0, rate)
+    const r = typeof rate === 'function' ? rate(d.date || '') : rate
+    const p = hourlyDayPay(d.work_minutes ?? d.minutes ?? 0, r)
     regMinutes += p.regMinutes; otMinutes += p.otMinutes; regPay += p.regPay; otPay += p.otPay
   }
   regPay = cents(regPay); otPay = cents(otPay)

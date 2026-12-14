@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { ratesOn } from '@/lib/commission'
+import { recordHourlyRateChange, deleteHourlyRate } from '@/lib/hourlyRateHistory'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -18,7 +19,7 @@ export async function PATCH(
   context: { params: { id: string } }
 ) {
   const supabase = getAdminClient()
-  const { is_active, first_name, last_name, name, role, phone, address, pay_type, hourly_rate, commission_percent, tip_percent, work_hours, days_off, special_hours, permissions, username, email, password, clock_pin, rates_effective_from, delete_rate_effective_from } = await req.json()
+  const { is_active, first_name, last_name, name, role, phone, address, pay_type, hourly_rate, commission_percent, tip_percent, work_hours, days_off, special_hours, permissions, username, email, password, clock_pin, rates_effective_from, delete_rate_effective_from, hourly_rate_effective_from, delete_hourly_rate_effective_from } = await req.json()
   const id = context.params.id
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -32,6 +33,24 @@ export async function PATCH(
   if (address !== undefined) updates.address = address || null
   if (pay_type !== undefined) updates.pay_type = pay_type
   if (hourly_rate !== undefined) updates.hourly_rate = hourly_rate
+
+  // Hourly rate changes are dated (like commission): earlier days keep being paid at the old rate.
+  const todayHr = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
+  if (typeof delete_hourly_rate_effective_from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(delete_hourly_rate_effective_from) && delete_hourly_rate_effective_from > '2001-01-01') {
+    const nowRate = await deleteHourlyRate(supabase, id, delete_hourly_rate_effective_from, todayHr)
+    if (nowRate != null) updates.hourly_rate = nowRate
+  }
+  if (typeof hourly_rate === 'number' && hourly_rate > 0) {
+    try {
+      const { data: beforeHr } = await supabase.from('staff').select('hourly_rate').eq('id', id).single()
+      const oldHr = beforeHr?.hourly_rate != null ? Number(beforeHr.hourly_rate) : null
+      const effHr = typeof hourly_rate_effective_from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(hourly_rate_effective_from) ? hourly_rate_effective_from : todayHr
+      // Record when the rate changes, or when a start date was given on purpose
+      if (oldHr !== Number(hourly_rate) || (typeof hourly_rate_effective_from === 'string' && hourly_rate_effective_from)) {
+        updates.hourly_rate = await recordHourlyRateChange(supabase, id, oldHr, Number(hourly_rate), effHr, todayHr)
+      }
+    } catch (e) { console.warn('hourly rate history not recorded:', e) }
+  }
   if (commission_percent !== undefined) updates.commission_percent = commission_percent
   if (tip_percent !== undefined) updates.tip_percent = tip_percent
   if (work_hours !== undefined) updates.work_hours = work_hours

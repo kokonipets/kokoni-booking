@@ -14,7 +14,7 @@ import { sameStaff, canonicalStaffName } from '@/lib/staff-name'
 import BirthdayPicker from '@/components/BirthdayPicker'
 import HourlyWeeklyPayroll, { type HourlyConfirmArgs } from '@/components/HourlyWeeklyPayroll'
 import PayrollHistory from '@/components/PayrollHistory'
-import { hourlyPeriodPay } from '@/lib/hourlyPay'
+import { hourlyPeriodPay, hourlyRateOn } from '@/lib/hourlyPay'
 import { staffWorksOn } from '@/lib/bookable-date'
 
 
@@ -2348,7 +2348,7 @@ export default function DeskAdmin() {
         if (!rate) return {}
         const mins = hourlyById[m.id]?.minutes || 0
         // Same rule as the weekly Hourly Staff box: hours over 8 in a day at 1.5× (lib/hourlyPay.ts)
-        return { hours: mins / 60, hourlyRate: rate, hourlyPay: hourlyPeriodPay(hourlyById[m.id]?.days || [], rate).pay, hourlyDays: hourlyById[m.id]?.days || [] }
+        return { hours: mins / 60, hourlyRate: rate, hourlyPay: hourlyPeriodPay(hourlyById[m.id]?.days || [], (dt: string) => hourlyRateOn(rate, m.hourly_rate_history, dt)).pay, /* each day at that day's rate */ hourlyDays: hourlyById[m.id]?.days || [] }
       }
 
       // ── Per-groomer totals for the period ──
