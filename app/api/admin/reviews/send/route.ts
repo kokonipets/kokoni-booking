@@ -101,7 +101,7 @@ export async function PUT(request: Request) {
       // Send request
       const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL}/api/admin/reviews/send`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', cookie: request.headers.get('cookie') ?? '' },
         body: JSON.stringify({
           reviewId,
           clientPhone: review.client_phone,

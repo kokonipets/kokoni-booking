@@ -12,13 +12,15 @@ function getAdminClient() {
   )
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const supabase = getAdminClient()
   const { data, error } = await supabase.from('salon_settings').select('*')
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   const settings: Record<string, string> = {}
-  data?.forEach(row => { settings[row.key] = row.value })
+  // Customers' pages read this without a login: never include private entries for them.
+  const isStaff = !!req.headers.get('x-staff-role')
+  data?.forEach(row => { if (isStaff || !/alert|token|secret|password|pin$|api_key/i.test(row.key)) settings[row.key] = row.value })
   return NextResponse.json({ settings })
 }
 

@@ -17,6 +17,7 @@ export default function LoginPage() {
 
   // Load saved username on mount
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('again')) setError('請重新登入 Please sign in again')
     const saved = localStorage.getItem(REMEMBER_KEY)
     if (saved) {
       setUsername(saved)

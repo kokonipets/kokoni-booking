@@ -15,7 +15,15 @@ function getAdminClient() {
   )
 }
 
-export async function GET() {
+// Non-admin staff (front desk, groomers) need names, schedules and rates — never logins, PINs or contact details.
+function withoutPrivate<T extends Record<string, unknown>>(row: T): T {
+  const copy: Record<string, unknown> = { ...row }
+  for (const k of ['password_hash', 'clock_pin', 'address', 'phone', 'email']) delete copy[k]
+  return copy as T
+}
+
+export async function GET(req: NextRequest) {
+  const isAdmin = req.headers.get('x-staff-role') === 'admin'
   const supabase = getAdminClient()
   const { data, error } = await supabase
     .from('staff')
@@ -30,7 +38,7 @@ export async function GET() {
   // date would keep showing the old rate after that date arrives. Report the rate actually in force today instead.
   const todayLA = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
   return NextResponse.json({
-    staff: (data ?? []).map((m0: { id: string; commission_percent?: number | null; tip_percent?: number | null; hourly_rate?: number | null }) => {
+    staff: (data ?? []).map(row => isAdmin ? row : withoutPrivate(row)).map((m0: { id: string; commission_percent?: number | null; tip_percent?: number | null; hourly_rate?: number | null }) => {
       // Hourly rate actually in force today, plus its dated history (payroll pays each day at that day's rate)
       const hh = hourlyHist[m0.id] ?? []
       const m = hh.length ? { ...m0, hourly_rate: hourlyRateOn(Number(m0.hourly_rate) || 0, hh, todayLA), hourly_rate_history: hh } : { ...m0, hourly_rate_history: hh }

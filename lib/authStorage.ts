@@ -39,6 +39,7 @@ export function clearAuth(scope: 'admin' | 'groomer'): void {
   if (typeof window === 'undefined') return
   const scoped = scope === 'admin' ? 'auth_admin' : 'auth_groomer'
   localStorage.removeItem(scoped)
+  fetch(`/api/auth/logout?scope=${scope}`, { method: 'POST', keepalive: true }).catch(() => {})
   try {
     const g = JSON.parse(localStorage.getItem('auth') || 'null') as AnyUser | null
     if (g && scopedKey(g.role) === scoped) localStorage.removeItem('auth')

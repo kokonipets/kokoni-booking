@@ -333,7 +333,7 @@ export async function POST(req: NextRequest) {
 
   // Re-read current totals so the stored snapshot is what the signer actually saw.
   const base = new URL(req.url)
-  const res = await fetch(`${base.origin}/api/admin/daily-close?date=${date}`, { cache: 'no-store' })
+  const res = await fetch(`${base.origin}/api/admin/daily-close?date=${date}`, { cache: 'no-store', headers: { cookie: req.headers.get('cookie') ?? '' } })
   const cur = await res.json()
   if (cur.error) return NextResponse.json({ error: cur.error }, { status: 500 })
   const snapshot: Record<string, number> = {}

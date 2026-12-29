@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import './globals.css'
+import SessionWatch from '@/components/SessionWatch'
 
 export const metadata: Metadata = {
   title: 'Book Online | Kokoni Pet Grooming Salon',
@@ -21,7 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* Force light color scheme so Safari dark mode never inverts input text colors */}
         <meta name="color-scheme" content="light" />
       </head>
-      <body className="min-h-screen bg-sky-50 text-gray-900">{children}</body>
+      <body className="min-h-screen bg-sky-50 text-gray-900"><SessionWatch />{children}</body>
     </html>
   )
 }

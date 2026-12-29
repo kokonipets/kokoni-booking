@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { cookieFor, cookieOptions, passwordMark, sealSession } from '@/lib/staffSession'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest) {
     ? `${staff.first_name} ${staff.last_name || ''}`.trim()
     : staff.name
 
-  return NextResponse.json({
+  const res = NextResponse.json({
     success: true,
     user: {
       id: staff.id,
@@ -59,4 +60,6 @@ export async function POST(req: NextRequest) {
       tip_percent: staff.tip_percent || 0,
     }
   })
+  res.cookies.set(cookieFor(staff.role), await sealSession({ id: staff.id, name: displayName, role: staff.role, pw: await passwordMark(staff.password_hash) }), cookieOptions())
+  return res
 }

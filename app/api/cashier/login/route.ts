@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { cookieFor, cookieOptions, passwordMark, sealSession } from '@/lib/staffSession'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -56,10 +57,12 @@ export async function POST(req: NextRequest) {
     .insert({ staff_id: staff.id, staff_name: displayName })
   if (logErr) console.warn('cashier_logins not recorded (run cashier_logins migration?):', logErr.message)
 
-  return NextResponse.json({
+  const res = NextResponse.json({
     success: true,
     user: { id: staff.id, name: displayName, role: staff.role, username: staff.username },
   })
+  res.cookies.set(cookieFor(staff.role), await sealSession({ id: staff.id, name: displayName, role: staff.role, pw: await passwordMark(staff.password_hash) }), cookieOptions())
+  return res
 }
 
 // Returns recent Cashier sign-ins (most recent first) for Admin/Desk's

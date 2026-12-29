@@ -19,7 +19,12 @@ export async function PATCH(
   context: { params: { id: string } }
 ) {
   const supabase = getAdminClient()
-  const { is_active, first_name, last_name, name, role, phone, address, pay_type, hourly_rate, commission_percent, tip_percent, work_hours, days_off, special_hours, permissions, username, email, password, clock_pin, rates_effective_from, delete_rate_effective_from, hourly_rate_effective_from, delete_hourly_rate_effective_from } = await req.json()
+  const body = await req.json()
+  // Front desk may adjust a day's hours; everything else about a staff account needs an admin.
+  if (req.headers.get('x-staff-role') !== 'admin' && Object.keys(body).some(k => !['special_hours', 'days_off'].includes(k))) {
+    return NextResponse.json({ error: 'Admin account required' }, { status: 403 })
+  }
+  const { is_active, first_name, last_name, name, role, phone, address, pay_type, hourly_rate, commission_percent, tip_percent, work_hours, days_off, special_hours, permissions, username, email, password, clock_pin, rates_effective_from, delete_rate_effective_from, hourly_rate_effective_from, delete_hourly_rate_effective_from } = body
   const id = context.params.id
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

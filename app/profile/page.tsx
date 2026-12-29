@@ -600,10 +600,10 @@ export default function ProfilePage() {
     if (!rescheduleAppt || !rescheduleDate || !rescheduleTime) return
     setRescheduling(true)
     try {
-      const res = await fetch(`/api/admin/appointments/${rescheduleAppt.id}`, {
+      const res = await fetch(`/api/client/appointments/${rescheduleAppt.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'reschedule', appointment_date: rescheduleDate, appointment_time: rescheduleTime }),
+        body: JSON.stringify({ action: 'reschedule', phone: client?.phone, appointment_date: rescheduleDate, appointment_time: rescheduleTime }),
       })
       const data = await res.json()
       if (data.success || data.appointment) {
@@ -625,10 +625,10 @@ export default function ProfilePage() {
     if (!cancelConfirm) return
     setCancelling(true)
     try {
-      const res = await fetch(`/api/admin/appointments/${cancelConfirm.id}`, {
+      const res = await fetch(`/api/client/appointments/${cancelConfirm.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'update-status', status: 'cancelled' }),
+        body: JSON.stringify({ action: 'cancel', phone: client?.phone }),
       })
       const data = await res.json()
       if (data.success || data.appointment) {

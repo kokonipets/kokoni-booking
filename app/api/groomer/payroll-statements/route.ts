@@ -22,7 +22,10 @@ const same = (a: string, b: string) => !!first(a) && first(a) === first(b)
 // GET /api/groomer/payroll-statements?staff_name=X&id=<uuid>  → signed link to one of THEIR PDFs
 export async function GET(req: NextRequest) {
   const supabase = getAdminClient()
-  const staffName = req.nextUrl.searchParams.get('staff_name') || ''
+  // Groomers only ever get their OWN statements, whatever name is in the address.
+  const staffName = req.headers.get('x-staff-role') === 'admin'
+    ? req.nextUrl.searchParams.get('staff_name') || ''
+    : decodeURIComponent(req.headers.get('x-staff-name') || '')
   const id = req.nextUrl.searchParams.get('id')
   if (!staffName.trim()) return NextResponse.json({ error: 'staff_name required' }, { status: 400 })
 

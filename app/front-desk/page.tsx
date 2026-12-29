@@ -58,6 +58,7 @@ export default function FrontDeskPage() {
 
   const handleSignOut = () => {
     sessionStorage.removeItem(AUTH_KEY)
+    fetch('/api/auth/logout?scope=all', { method: 'POST', keepalive: true }).catch(() => {})
     setAuthedUser(null)
     setPassword('')
   }
