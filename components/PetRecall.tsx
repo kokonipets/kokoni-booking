@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import {
   BATH_OPTIONS, GROOM_OPTIONS, RECALL_STATUS, bookingLink, cycleText, fmtMD, fmtMDY, fmtMoney, recallMessage,
-  type RecallInfo, type SmsLang, type VisitKind,
+  type RecallInfo, type SmsLang, type Visit, type VisitKind,
 } from '@/lib/recall'
 
 export type PetSettings = {
@@ -97,6 +97,28 @@ function WeeksRow({ kind, value, options, cycle, next, onSave }: {
   )
 }
 
+// Price details of the most recent visit, always visible.
+function LastVisit({ v }: { v: Visit }) {
+  const line = (label: string, value: string, strong = false) => (
+    <div className={`flex justify-between gap-3 ${strong ? 'font-bold text-gray-800' : 'text-gray-600'}`}><span>{label}</span><span className="whitespace-nowrap">{value}</span></div>
+  )
+  const detailed = v.addons.length > 0 || v.discount > 0
+  return (
+    <div className="mt-3 bg-gray-50 rounded-xl px-3 py-2.5 text-xs">
+      <p className="font-bold text-gray-700 mb-1.5">上次消費 · {fmtMDY(v.date)}{v.groomer && <span className="font-normal text-gray-500"> · ✂️ {v.groomer.split(' ')[0]}</span>}</p>
+      {v.amount === null ? <><p className="text-gray-600">{v.service}</p><p className="text-gray-500 mt-0.5">沒有記錄金額</p></> : (
+        <div className="space-y-1">
+          {line(v.service, fmtMoney(detailed && v.base !== null ? v.base : v.amount))}
+          {v.addons.map((a, i) => <div key={i}>{line(`＋ ${a.name}`, a.price ? fmtMoney(a.price) : '—')}</div>)}
+          {v.discount > 0 && line(`折扣${v.discountLabel ? `（${v.discountLabel}）` : ''}`, `−${fmtMoney(v.discount)}`)}
+          <div className="border-t border-gray-200 pt-1">{line(`消費${v.method ? `（${v.method}）` : ''}`, fmtMoney(v.amount), true)}</div>
+          {line('小費', v.tip ? fmtMoney(v.tip) : '—')}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function RecallPanel({ pet, info, onSave }: { pet: PetSettings & { id: string; name: string }; info: RecallInfo; onSave: SavePet }) {
   const [showSpend, setShowSpend] = useState(false)
   const [note, setNote] = useState(pet.booking_note ?? '')
@@ -147,6 +169,9 @@ export function RecallPanel({ pet, info, onSave }: { pet: PetSettings & { id: st
         </label>
       </div>
 
+      {info.visits.length === 0 && (
+        <p className="border-t border-gray-100 pt-3 text-xs text-gray-500">還沒有消費紀錄{info.booked ? `：第一次預約是 ${fmtMD(info.booked)}，完成付款後會顯示價格` : ''}</p>
+      )}
       {info.visits.length > 0 && (
         <div className="border-t border-gray-100 pt-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -156,8 +181,9 @@ export function RecallPanel({ pet, info, onSave }: { pet: PetSettings & { id: st
               ))}
             </div>
             <button type="button" aria-expanded={showSpend} onClick={() => setShowSpend(s => !s)}
-              className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50">{showSpend ? '收起消費紀錄' : '看消費紀錄'}</button>
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50">{showSpend ? '收起全部紀錄' : '看全部紀錄'}</button>
           </div>
+          <LastVisit v={info.visits[0]} />
           {showSpend && (
             <div className="mt-2 border border-gray-100 rounded-xl overflow-auto max-h-80">
               <table className="w-full text-xs min-w-[440px]">

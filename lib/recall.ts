@@ -33,10 +33,22 @@ export type RecallAppt = {
   assigned_groomer?: string | null
   payment_amount?: string | null
   tip_amount?: string | null
+  payment_method?: string | null
+  discount_amount?: string | null
+  discount_label?: string | null
+  notes_list?: { text?: string | null; price?: string | number | null; is_addon?: boolean }[] | null
 }
 
 export type PlannedVisit = { date: string; kind: VisitKind }
 export type RecallStatus = 'unset' | 'none' | 'new' | 'paused' | 'booked' | 'ok' | 'soon' | 'overdue' | 'winback'
+
+export type Visit = {
+  id: string; date: string; service: string; groomer: string | null
+  amount: number | null            // what was charged (after discount, before tip)
+  tip: number; base: number | null // base = service price before add-ons and discount
+  addons: { name: string; price: number }[]
+  discount: number; discountLabel: string | null; method: string | null
+}
 
 export type RecallInfo = {
   status: RecallStatus
@@ -49,7 +61,7 @@ export type RecallInfo = {
   avgWeeks: number | null
   bathCycle: { visits: number; weeks: number | null }
   groomCycle: { visits: number; weeks: number | null }
-  visits: { id: string; date: string; service: string; groomer: string | null; amount: number | null; tip: number }[]
+  visits: Visit[]
   totalSpent: number
   paidVisits: number
 }
@@ -142,10 +154,17 @@ export function recallInfo(pet: RecallPet, appts: RecallAppt[], serviceName: (id
   else if (daysLeft <= SOON_DAYS) status = 'soon'
   else status = 'ok'
 
-  const visits = done.map(a => ({
-    id: a.id, date: a.appointment_date.slice(0, 10), service: serviceName(a.service),
-    groomer: a.assigned_groomer ?? null, amount: num(a.payment_amount), tip: num(a.tip_amount) ?? 0,
-  }))
+  const visits: Visit[] = done.map(a => {
+    const amount = num(a.payment_amount), discount = num(a.discount_amount) ?? 0
+    const addons = (a.notes_list ?? []).filter(n => n?.is_addon).map(n => ({ name: (n.text ?? '').trim() || '加購', price: num(String(n.price ?? '')) ?? 0 }))
+    // Same way the payment popup rebuilds it: charged + discount − add-ons
+    const base = amount === null ? null : Math.round((amount + discount - addons.reduce((t, x) => t + x.price, 0)) * 100) / 100
+    return {
+      id: a.id, date: a.appointment_date.slice(0, 10), service: serviceName(a.service), groomer: a.assigned_groomer ?? null,
+      amount, tip: num(a.tip_amount) ?? 0, base: base !== null && base > 0 ? base : null,
+      addons, discount, discountLabel: a.discount_label ?? null, method: a.payment_method ?? null,
+    }
+  })
   const paid = visits.filter(v => v.amount !== null)
 
   return {

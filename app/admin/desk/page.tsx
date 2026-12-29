@@ -8051,7 +8051,10 @@ export default function DeskAdmin() {
                                                             </div>
                                                             <div className="flex items-center gap-2 flex-shrink-0">
                                                               {appt.payment_amount
-                                                                ? <span className="text-xs font-semibold text-green-700 bg-green-50 border border-green-100 px-2 py-0.5 rounded-full">💵 ${appt.payment_amount}</span>
+                                                                ? <>
+                                                                    <span className="text-xs font-semibold text-green-700 bg-green-50 border border-green-100 px-2 py-0.5 rounded-full">💵 ${appt.payment_amount}</span>
+                                                                    <span className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full whitespace-nowrap">小費 {parseFloat(appt.tip_amount || '') > 0 ? fmtMoney(parseFloat(appt.tip_amount || '')) : '$0'}</span>
+                                                                  </>
                                                                 : <span className="text-xs text-gray-300 italic">unpaid</span>
                                                               }
                                                               <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${STATUS_COLORS[appt.status]??'bg-gray-100 text-gray-500'}`}>
