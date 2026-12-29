@@ -37,7 +37,7 @@ export default function RecallList({ clients, loading, ready, serviceName, onSav
   onSavePet: (phone: string, petId: string, patch: PetSettings) => void
   onSaveLang: (phone: string, lang: SmsLang) => void
   onSaveAuto: (phone: string, on: boolean) => void
-  onOpenClient: (phone: string) => void
+  onOpenClient: (phone: string, petId?: string) => void
 }) {
   const [view, setView] = useState<View>('unset')
   const [search, setSearch] = useState('')
@@ -123,7 +123,7 @@ export default function RecallList({ clients, loading, ready, serviceName, onSav
                 return (
                   <tr key={pet.id} className="border-b border-gray-100 last:border-b-0 align-top">
                     <td className="px-3 py-3">
-                      <button type="button" onClick={() => onOpenClient(client.phone)} title="打開客戶檔案" className="flex items-center gap-2.5 text-left group">
+                      <button type="button" onClick={() => onOpenClient(client.phone, pet.id)} title="打開客戶檔案" className="flex items-center gap-2.5 text-left group">
                         {pet.photo_url
                           ? <img src={pet.photo_url} alt="" className={`w-10 h-10 rounded-xl object-cover flex-shrink-0 ${sexFrame(pet.sex)}`} />
                           : <span aria-hidden="true" className={`w-10 h-10 rounded-xl bg-sky-100 flex items-center justify-center flex-shrink-0 ${sexFrame(pet.sex)}`}>🐶</span>}

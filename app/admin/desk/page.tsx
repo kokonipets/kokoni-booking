@@ -641,6 +641,26 @@ export default function DeskAdmin() {
   // never checked the box during booking). Only ever turns consent ON.
   // Staff flag: client already left a review / shouldn't get review requests.
   const [reviewOptSaving, setReviewOptSaving] = useState(false)
+  // Open a dog's card on the Pet Parents page (from the appointment popup or the come-back list).
+  const canOpenProfile = !isBookMode && (!allowedTabs || allowedTabs.includes('clients'))
+  const [scrollToPetId, setScrollToPetId] = useState<string | null>(null)
+  const openPetProfile = (phone: string, petId?: string | null) => {
+    setDetailAppt(null)
+    setClientTagFilter([])
+    setClientSearch(phone)
+    setExpandedClient(phone)
+    setScrollToPetId(petId ?? null)
+    setTab('clients')
+  }
+  useEffect(() => {
+    if (!scrollToPetId || tab !== 'clients' || clientsLoading) return
+    const t = setTimeout(() => {
+      const el = document.getElementById(`pet-card-${scrollToPetId}`)
+      if (el) { el.scrollIntoView({ block: 'start' }); setScrollToPetId(null) }
+    }, 50)
+    return () => clearTimeout(t)
+  }, [scrollToPetId, tab, clientsLoading, clients])
+
   // Come-back settings (回訪): show the change right away, put the old value back if saving fails.
   const savePetSettings = async (phone: string, petId: string, patch: PetSettings) => {
     const old = clients.find(c => c.phone === phone)?.pets.find(p => p.id === petId)
@@ -4366,7 +4386,12 @@ export default function DeskAdmin() {
                       <button className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/20 text-white text-xl" onClick={() => setPhotoZoom(null)}>✕</button>
                     </div>, document.body)}
                   <div>
-                    <p className="font-bold text-gray-800 text-lg leading-tight">{detailAppt.pets?.name}{detailAppt.is_new_client && ' ⭐'}</p>
+                    <p className="font-bold text-gray-800 text-lg leading-tight">
+                      {canOpenProfile && detailAppt.clients?.phone
+                        ? <button type="button" title="打開狗狗檔案 Open pet profile" className="text-left hover:text-sky-700 hover:underline"
+                            onClick={() => openPetProfile(detailClient?.phone ?? detailAppt.clients!.phone, detailAppt.pets?.id)}>{detailAppt.pets?.name}</button>
+                        : detailAppt.pets?.name}{detailAppt.is_new_client && ' ⭐'}
+                    </p>
                     <p className="text-xs text-gray-500">{detailAppt.pets?.breed} · {detailAppt.clients?.name}</p>
                   </div>
                 </div>
@@ -5458,8 +5483,10 @@ export default function DeskAdmin() {
                         <div className="space-y-2">
                           {pets.map(p => {
                             const { color, label } = vcBadge(p.vaccine_status)
+                            const profilePhone = detailClient?.phone ?? detailAppt.clients?.phone
                             return (
-                              <div key={p.id} className="bg-white rounded-xl p-2.5 flex items-center gap-3">
+                              <button key={p.id} type="button" disabled={!canOpenProfile || !profilePhone} onClick={() => openPetProfile(profilePhone!, p.id)}
+                                className="group w-full text-left bg-white rounded-xl p-2.5 flex items-center gap-3 enabled:hover:ring-2 enabled:hover:ring-sky-300 transition-shadow">
                                 {p.photo_url
                                   ? <img src={p.photo_url} className="w-10 h-10 rounded-full object-cover flex-shrink-0" alt="" />
                                   : <div className="w-10 h-10 rounded-full bg-sky-100 flex items-center justify-center text-base flex-shrink-0">🐶</div>
@@ -5478,7 +5505,8 @@ export default function DeskAdmin() {
                                     )}
                                   </div>
                                 </div>
-                              </div>
+                              {canOpenProfile && profilePhone && <span className="text-xs font-semibold text-sky-700 whitespace-nowrap group-hover:underline">檔案 Profile →</span>}
+                              </button>
                             )
                           })}
                         </div>
@@ -7811,7 +7839,7 @@ export default function DeskAdmin() {
                                       'border-l-red-400 bg-red-50/20'
 
                                     return (
-                                      <div key={pet.id} className={`bg-white rounded-2xl border border-gray-100 border-l-4 ${vaccineAccent} overflow-hidden shadow-sm`}>
+                                      <div key={pet.id} id={`pet-card-${pet.id}`} className={`scroll-mt-24 bg-white rounded-2xl border border-gray-100 border-l-4 ${vaccineAccent} overflow-hidden shadow-sm`}>
 
                                         {/* Pet header */}
                                         <div className="px-4 pt-4 pb-3 flex items-start gap-4">
@@ -8227,7 +8255,7 @@ export default function DeskAdmin() {
           {tab === 'recall' && (
             <RecallList clients={clients} loading={clientsLoading} ready={recallReady} serviceName={id => serviceMap[id] ?? id}
               onSavePet={savePetSettings} onSaveLang={(phone, sms_language) => saveClientRecall(phone, { sms_language })} onSaveAuto={(phone, on) => saveClientRecall(phone, { recall_sms_enabled: on })}
-              onOpenClient={phone => { setClientTagFilter([]); setClientSearch(phone); setExpandedClient(phone); setTab('clients') }} />
+              onOpenClient={openPetProfile} />
           )}
 
           {tab === 'not_opted_in' && (() => {
