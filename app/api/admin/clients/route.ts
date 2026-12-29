@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
   //    Client rows are matched EXACTLY: the admin lookup tries every phone format
   //    in turn, so exact matching is enough and — unlike normalized matching —
   //    won't surface a duplicate/orphan client row that happens to share a number.
-  type ClientRow = { name: string; phone: string; email: string | null; address: string | null; created_at: string | null; sms_consent: boolean; sms_consent_at: string | null; review_opt_out?: boolean; sms_language?: string | null }
+  type ClientRow = { name: string; phone: string; email: string | null; address: string | null; created_at: string | null; sms_consent: boolean; sms_consent_at: string | null; review_opt_out?: boolean; sms_language?: string | null; recall_sms_enabled?: boolean }
   const loadClients = (cols: string) => fetchAllRows<ClientRow>((from, to) => {
     let q = supabase
       .from('clients')
@@ -77,7 +77,8 @@ export async function GET(req: NextRequest) {
   const BASE_COLS = 'name, phone, email, address, created_at, sms_consent, sms_consent_at'
   // recall_ready = the come-back columns (20261229_recall_settings.sql) exist. Until then everything else keeps working.
   let recallReady = true
-  let { data: clientRows, error: clientsError } = await loadClients(BASE_COLS + ', review_opt_out, sms_language')
+  let { data: clientRows, error: clientsError } = await loadClients(BASE_COLS + ', review_opt_out, sms_language, recall_sms_enabled')
+  if (clientsError) ({ data: clientRows, error: clientsError } = await loadClients(BASE_COLS + ', review_opt_out, sms_language')) // 20261229b not run yet
   if (clientsError) { recallReady = false; ({ data: clientRows, error: clientsError } = await loadClients(BASE_COLS + ', review_opt_out')) }
   if (clientsError) ({ data: clientRows, error: clientsError } = await loadClients(BASE_COLS)) // review_opt_out not migrated yet
   if (clientsError) return NextResponse.json({ error: clientsError.message }, { status: 500 })
@@ -237,7 +238,7 @@ export async function DELETE(req: NextRequest) {
 // PATCH /api/admin/clients — update client info (name, email, address, phone)
 export async function PATCH(req: NextRequest) {
   const supabase = getAdminClient()
-  const { phone, newPhone, name, email, address, sms_consent, review_opt_out, sms_language } = await req.json()
+  const { phone, newPhone, name, email, address, sms_consent, review_opt_out, sms_language, recall_sms_enabled } = await req.json()
   if (!phone) return NextResponse.json({ error: 'Phone required' }, { status: 400 })
 
   const updates: Record<string, string | null | boolean> = {}
@@ -263,6 +264,8 @@ export async function PATCH(req: NextRequest) {
 
   // Language for come-back texts (回訪簡訊語言)
   if (['en', 'zh-tw', 'zh-cn'].includes(sms_language)) updates.sms_language = sms_language
+  // Automatic come-back texts: off unless staff switch it on for this client
+  if (typeof recall_sms_enabled === 'boolean') updates.recall_sms_enabled = recall_sms_enabled
 
   // `name` is NOT NULL on the clients table. Postgres validates NOT NULL on the
   // candidate row BEFORE it ever evaluates the upsert's ON CONFLICT clause, so an

@@ -16,7 +16,7 @@ import HourlyWeeklyPayroll, { type HourlyConfirmArgs } from '@/components/Hourly
 import PayrollHistory from '@/components/PayrollHistory'
 import RecallList from '@/components/RecallList'
 import { OwnerSmsLanguage, RecallPanel, SexPicker, sexFrame, type PetSettings } from '@/components/PetRecall'
-import { apptsForPet, fmtMoney, recallInfo, type SmsLang } from '@/lib/recall'
+import { apptsForPet, fmtMoney, recallInfo } from '@/lib/recall'
 import { hourlyPeriodPay, hourlyRateOn } from '@/lib/hourlyPay'
 import { staffWorksOn } from '@/lib/bookable-date'
 
@@ -133,6 +133,7 @@ type ClientRecord = {
   sms_consent_at?: string | null
   review_opt_out?: boolean | null
   sms_language?: string | null
+  recall_sms_enabled?: boolean | null
   pets: { id: string; name: string; breed: string | null; weight: string | null; vaccine_status: string; vaccine_expiry: string | null; photo_url: string | null; birthday?: string | null; sex?: 'male' | 'female' | null; bath_weeks?: number | null; groom_weeks?: number | null; recall_paused?: boolean | null; booking_note?: string | null; tags?: { id: string; name: string; color: string }[] }[]
   appointments: { id: string; appointment_date: string; appointment_time: string; service: string; status: string; pet_id: string | null; assigned_groomer: string | null; assigned_bather: string | null; payment_amount: string | null; payment_method: string | null; tip_amount?: string | null; created_at?: string | null; confirmed_at?: string | null; checked_in_at?: string | null; grooming_started_at?: string | null; grooming_finished_at?: string | null; checked_out_at?: string | null; notes?: string | null; notes_english?: string | null; notes_chinese?: string | null; notes_list?: { id: string; text: string; author: string; created_at: string; notes_english?: string | null; notes_chinese?: string | null; is_addon?: boolean }[] | null; health_check?: any | null; grooming_quality?: any | null; health_check_completed_at?: string | null; grooming_quality_completed_at?: string | null }[]
   authorized_pickups: { id: string; name: string; relationship: string | null }[]
@@ -656,17 +657,20 @@ export default function DeskAdmin() {
       showToast(recallReady ? `沒有存到，請再試一次：${e instanceof Error ? e.message : 'error'}` : '沒有存到：請先在 Supabase 執行 recall_settings SQL')
     }
   }
-  const saveSmsLanguage = async (phone: string, lang: SmsLang) => {
-    const before = clients.find(c => c.phone === phone)?.sms_language ?? null
-    const apply = (v: string | null) => setClients(prev => prev.map(c => c.phone === phone ? { ...c, sms_language: v } : c))
-    apply(lang)
+  const saveClientRecall = async (phone: string, patch: { sms_language?: string | null; recall_sms_enabled?: boolean | null }) => {
+    const old = clients.find(c => c.phone === phone)
+    if (!old) return
+    const before = Object.fromEntries(Object.keys(patch).map(k => [k, old[k as keyof typeof patch] ?? null])) as typeof patch
+    const apply = (v: typeof patch) => setClients(prev => prev.map(c => c.phone === phone ? { ...c, ...v } : c))
+    apply(patch)
     try {
-      const res = await fetch('/api/admin/clients', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, sms_language: lang }) })
+      const res = await fetch('/api/admin/clients', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, ...patch }) })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data.error) throw new Error(data.error || res.statusText)
     } catch (e) {
       apply(before)
-      showToast(recallReady ? `沒有存到，請再試一次：${e instanceof Error ? e.message : 'error'}` : '沒有存到：請先在 Supabase 執行 recall_settings SQL')
+      const msg = e instanceof Error ? e.message : 'error'
+      showToast(/recall_sms_enabled|sms_language/.test(msg) ? '沒有存到：請先在 Supabase 執行回訪設定的 SQL' : `沒有存到，請再試一次：${msg}`)
     }
   }
   const setReviewOptOut = async (phone: string, value: boolean) => {
@@ -7716,7 +7720,8 @@ export default function DeskAdmin() {
                                         </label>
                                         <OwnerSmsLanguage clientName={client.name} lang={client.sms_language} optedIn={!!client.sms_consent}
                                           pets={client.pets.map(p => ({ name: p.name, info: recallInfo(p, apptsForPet(p, client.pets, client.appointments), id => serviceMap[id] ?? id) }))}
-                                          onSave={l => saveSmsLanguage(client.phone, l)} />
+                                          autoOn={!!client.recall_sms_enabled} onAuto={on => saveClientRecall(client.phone, { recall_sms_enabled: on })}
+                                          onSave={l => saveClientRecall(client.phone, { sms_language: l })} />
                                       </div>
                                     )}
                                   </div>
@@ -8218,7 +8223,7 @@ export default function DeskAdmin() {
           {/* NOT OPTED IN (SMS) */}
           {tab === 'recall' && (
             <RecallList clients={clients} loading={clientsLoading} ready={recallReady} serviceName={id => serviceMap[id] ?? id}
-              onSavePet={savePetSettings} onSaveLang={saveSmsLanguage}
+              onSavePet={savePetSettings} onSaveLang={(phone, sms_language) => saveClientRecall(phone, { sms_language })} onSaveAuto={(phone, on) => saveClientRecall(phone, { recall_sms_enabled: on })}
               onOpenClient={phone => { setClientTagFilter([]); setClientSearch(phone); setExpandedClient(phone); setTab('clients') }} />
           )}
 

@@ -4,7 +4,7 @@
 // All maths lives in lib/recall.ts. These only show and edit settings — nothing here sends a text.
 import { useEffect, useState } from 'react'
 import {
-  BATH_OPTIONS, GROOM_OPTIONS, RECALL_STATUS, bookingLink, cycleText, fmtMD, fmtMDY, fmtMoney, recallMessage, addDays,
+  BATH_OPTIONS, GROOM_OPTIONS, RECALL_STATUS, bookingLink, cycleText, fmtMD, fmtMDY, fmtMoney, recallMessage,
   type RecallInfo, type SmsLang, type VisitKind,
 } from '@/lib/recall'
 
@@ -182,8 +182,22 @@ export function RecallPanel({ pet, info, onSave }: { pet: PetSettings & { id: st
   )
 }
 
-export function OwnerSmsLanguage({ clientName, lang, optedIn, pets, onSave }: {
-  clientName: string; lang?: string | null; optedIn: boolean
+// Per-client on/off for automatic come-back texts. Off by default.
+export function AutoTextSwitch({ on, optedIn, label, onChange }: { on: boolean; optedIn: boolean; label: string; onChange: (on: boolean) => void }) {
+  const locked = !optedIn && !on
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={locked} title={locked ? '客人未同意簡訊，不能開啟' : undefined}
+      onClick={() => onChange(!on)} className="inline-flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+      <span className={`relative w-10 h-6 rounded-full transition-colors ${on ? 'bg-emerald-600' : 'bg-gray-300'}`}>
+        <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-4' : ''}`} />
+      </span>
+      <span className={`text-xs font-bold ${on ? 'text-emerald-700' : 'text-gray-500'}`}>{on ? 'ON' : 'OFF'}</span>
+    </button>
+  )
+}
+
+export function OwnerSmsLanguage({ clientName, lang, optedIn, autoOn, pets, onSave, onAuto }: {
+  clientName: string; lang?: string | null; optedIn: boolean; autoOn: boolean; onAuto: (on: boolean) => void
   pets: { name: string; info: RecallInfo }[]; onSave: (l: SmsLang) => void
 }) {
   const current = (SMS_LANGS.find(l => l.key === lang)?.key ?? 'en') as SmsLang
@@ -194,6 +208,11 @@ export function OwnerSmsLanguage({ clientName, lang, optedIn, pets, onSave }: {
     <div className="flex items-start gap-2 pt-2 border-t border-gray-100">
       <span className="text-gray-400 mt-0.5">💬</span>
       <div className="flex-1 min-w-0">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <p className="text-sm font-semibold text-gray-700">自動回訪提醒</p>
+          <AutoTextSwitch on={autoOn} optedIn={optedIn} label="自動回訪提醒" onChange={onAuto} />
+        </div>
+        <p className="text-[11px] text-gray-500 mb-2">{autoOn ? '已開啟：等自動簡訊功能上線後才會開始發送' : '關閉中：不會自動發回訪簡訊'}</p>
         <p className="text-xs text-gray-400 mb-1">回訪簡訊語言</p>
         <div role="group" aria-label="回訪簡訊語言" className="flex flex-wrap gap-1.5">
           {SMS_LANGS.map(l => (
@@ -203,11 +222,10 @@ export function OwnerSmsLanguage({ clientName, lang, optedIn, pets, onSave }: {
         </div>
         {first && (
           <div className="mt-2">
-            <p className="text-[11px] text-gray-500 mb-1">簡訊預覽（自動發送尚未開啟）</p>
+            <p className="text-[11px] text-gray-500 mb-1">簡訊預覽</p>
             <p className="text-xs text-gray-700 bg-gray-100 rounded-xl rounded-bl-sm px-3 py-2 whitespace-pre-line break-words">
               {recallMessage({ lang: current, clientName, petName: first.name, kind: first.info.plan[0].kind, link: bookingLink(current) })}
             </p>
-            <p className="text-[11px] text-gray-500 mt-1">{optedIn ? `到期前 7 天：${fmtMD(addDays(first.info.plan[0].date, -7))}` : '客人未同意簡訊，不會發送'}</p>
           </div>
         )}
       </div>

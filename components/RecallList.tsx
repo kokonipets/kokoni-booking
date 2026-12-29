@@ -3,10 +3,10 @@
 // 回訪整理: one row per dog, so the weeks can be set quickly without opening every profile.
 import { useMemo, useState } from 'react'
 import { BATH_OPTIONS, GROOM_OPTIONS, apptsForPet, cycleText, fmtMD, fmtMoney, recallInfo, type RecallAppt, type RecallInfo, type SmsLang } from '@/lib/recall'
-import { SMS_LANGS, StatusChip, sexFrame, type PetSettings } from '@/components/PetRecall'
+import { AutoTextSwitch, SMS_LANGS, StatusChip, sexFrame, type PetSettings } from '@/components/PetRecall'
 
 type Pet = PetSettings & { id: string; name: string; breed: string | null; photo_url: string | null }
-type Client = { name: string; phone: string; sms_consent?: boolean | null; sms_language?: string | null; pets: Pet[]; appointments: RecallAppt[] }
+type Client = { name: string; phone: string; sms_consent?: boolean | null; sms_language?: string | null; recall_sms_enabled?: boolean | null; pets: Pet[]; appointments: RecallAppt[] }
 type Row = { client: Client; pet: Pet; info: RecallInfo }
 type View = 'unset' | 'soon' | 'overdue' | 'winback' | 'booked' | 'all'
 
@@ -32,10 +32,11 @@ function WeeksSelect({ label, value, options, onChange }: { label: string; value
   )
 }
 
-export default function RecallList({ clients, loading, ready, serviceName, onSavePet, onSaveLang, onOpenClient }: {
+export default function RecallList({ clients, loading, ready, serviceName, onSavePet, onSaveLang, onSaveAuto, onOpenClient }: {
   clients: Client[]; loading: boolean; ready: boolean; serviceName: (id: string) => string
   onSavePet: (phone: string, petId: string, patch: PetSettings) => void
   onSaveLang: (phone: string, lang: SmsLang) => void
+  onSaveAuto: (phone: string, on: boolean) => void
   onOpenClient: (phone: string) => void
 }) {
   const [view, setView] = useState<View>('unset')
@@ -85,7 +86,7 @@ export default function RecallList({ clients, loading, ready, serviceName, onSav
       <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
         <div>
           <h2 className="text-lg font-bold text-gray-800">🔁 狗狗回訪整理</h2>
-          <p className="text-sm text-gray-500 mt-0.5">每一行直接選，選完自動儲存。這裡只做設定，不會發簡訊給客人。</p>
+          <p className="text-sm text-gray-500 mt-0.5">每一行直接選，選完自動儲存。自動提醒預設全部關閉。</p>
         </div>
         {!loading && ready && <p role="status" className="text-sm font-bold text-emerald-700">已整理 {rows.length - counts.unset} / {rows.length} 隻</p>}
       </div>
@@ -111,10 +112,10 @@ export default function RecallList({ clients, loading, ready, serviceName, onSav
         <p className="text-gray-500 text-sm">{q ? '找不到符合的狗狗' : VIEWS.find(v => v.key === view)?.empty}</p>
       ) : (
         <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-x-auto">
-          <table className="w-full min-w-[1020px]">
+          <table className="w-full min-w-[1110px]">
             <thead className="bg-gray-50 border-b border-gray-200"><tr>
               <th className={th}>狗狗 / 主人</th><th className={th}>上次到店</th><th className={th}>累計消費</th>
-              <th className={th}>洗澡 Bath &amp; Brush</th><th className={th}>美容 Simply Cute</th><th className={th}>下次</th><th className={th}>簡訊語言</th><th className={th}>狀態</th>
+              <th className={th}>洗澡 Bath &amp; Brush</th><th className={th}>美容 Simply Cute</th><th className={th}>下次</th><th className={th}>簡訊語言</th><th className={th}>自動提醒</th><th className={th}>狀態</th>
             </tr></thead>
             <tbody>
               {shown.slice(0, limit).map(r => {
@@ -145,6 +146,7 @@ export default function RecallList({ clients, loading, ready, serviceName, onSav
                       </select>
                       {!client.sms_consent && <span className="block text-xs text-rose-600 mt-1">未同意簡訊</span>}
                     </td>
+                    <td className="px-3 py-4"><AutoTextSwitch on={!!client.recall_sms_enabled} optedIn={!!client.sms_consent} label={`${client.name} 自動提醒`} onChange={on => onSaveAuto(client.phone, on)} /></td>
                     <td className="px-3 py-3"><StatusChip info={info} />{(view === 'winback' || view === 'overdue') && <a href={`tel:${client.phone}`} className="block text-xs text-sky-700 underline mt-1.5 whitespace-nowrap">📞 {client.phone}</a>}</td>
                   </tr>
                 )
