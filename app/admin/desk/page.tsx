@@ -14,6 +14,9 @@ import { sameStaff, canonicalStaffName } from '@/lib/staff-name'
 import BirthdayPicker from '@/components/BirthdayPicker'
 import HourlyWeeklyPayroll, { type HourlyConfirmArgs } from '@/components/HourlyWeeklyPayroll'
 import PayrollHistory from '@/components/PayrollHistory'
+import RecallList from '@/components/RecallList'
+import { OwnerSmsLanguage, RecallPanel, SexPicker, sexFrame, type PetSettings } from '@/components/PetRecall'
+import { apptsForPet, fmtMoney, recallInfo, type SmsLang } from '@/lib/recall'
 import { hourlyPeriodPay, hourlyRateOn } from '@/lib/hourlyPay'
 import { staffWorksOn } from '@/lib/bookable-date'
 
@@ -129,7 +132,8 @@ type ClientRecord = {
   sms_consent?: boolean | null
   sms_consent_at?: string | null
   review_opt_out?: boolean | null
-  pets: { id: string; name: string; breed: string | null; weight: string | null; vaccine_status: string; vaccine_expiry: string | null; photo_url: string | null; birthday?: string | null; tags?: { id: string; name: string; color: string }[] }[]
+  sms_language?: string | null
+  pets: { id: string; name: string; breed: string | null; weight: string | null; vaccine_status: string; vaccine_expiry: string | null; photo_url: string | null; birthday?: string | null; sex?: 'male' | 'female' | null; bath_weeks?: number | null; groom_weeks?: number | null; recall_paused?: boolean | null; booking_note?: string | null; tags?: { id: string; name: string; color: string }[] }[]
   appointments: { id: string; appointment_date: string; appointment_time: string; service: string; status: string; pet_id: string | null; assigned_groomer: string | null; assigned_bather: string | null; payment_amount: string | null; payment_method: string | null; tip_amount?: string | null; created_at?: string | null; confirmed_at?: string | null; checked_in_at?: string | null; grooming_started_at?: string | null; grooming_finished_at?: string | null; checked_out_at?: string | null; notes?: string | null; notes_english?: string | null; notes_chinese?: string | null; notes_list?: { id: string; text: string; author: string; created_at: string; notes_english?: string | null; notes_chinese?: string | null; is_addon?: boolean }[] | null; health_check?: any | null; grooming_quality?: any | null; health_check_completed_at?: string | null; grooming_quality_completed_at?: string | null }[]
   authorized_pickups: { id: string; name: string; relationship: string | null }[]
 }
@@ -348,6 +352,7 @@ const NAV = [
   { key: 'today',      label: 'Today 今日預約',                   icon: '✅' },
   { key: 'grooming',   label: 'Grooming Board 美容看板',          icon: '✂️' },
   { key: 'clients',    label: 'Pet Parents 寵物家長',             icon: '🐾' },
+  { key: 'recall',     label: 'Come-Back List 回訪整理',        icon: '🔁' },
   { key: 'not_opted_in', label: 'Not Opted In 未同意簡訊',          icon: '🔕' },
   { key: 'vaccines',   label: 'Vaccines 疫苗紀錄',         icon: '💉' },
   { key: 'payroll',    label: 'Payroll 薪資',                 icon: '💵' },
@@ -436,6 +441,7 @@ export default function DeskAdmin() {
   // Clients
   const [clients, setClients] = useState<ClientRecord[]>([])
   const [clientsLoading, setClientsLoading] = useState(false)
+  const [recallReady, setRecallReady] = useState(true) // false until 20261229_recall_settings.sql has been run
   const [clientSearch, setClientSearch] = useState('')
   const [clientTagFilter, setClientTagFilter] = useState<string[]>([])
   const [notOptedInSearch, setNotOptedInSearch] = useState('')
@@ -634,6 +640,35 @@ export default function DeskAdmin() {
   // never checked the box during booking). Only ever turns consent ON.
   // Staff flag: client already left a review / shouldn't get review requests.
   const [reviewOptSaving, setReviewOptSaving] = useState(false)
+  // Come-back settings (回訪): show the change right away, put the old value back if saving fails.
+  const savePetSettings = async (phone: string, petId: string, patch: PetSettings) => {
+    const old = clients.find(c => c.phone === phone)?.pets.find(p => p.id === petId)
+    if (!old) return
+    const before = Object.fromEntries(Object.keys(patch).map(k => [k, old[k as keyof PetSettings] ?? null])) as PetSettings
+    const apply = (v: PetSettings) => setClients(prev => prev.map(c => c.phone === phone ? { ...c, pets: c.pets.map(p => p.id === petId ? { ...p, ...v } : p) } : c))
+    apply(patch)
+    try {
+      const res = await fetch(`/api/admin/pets/${petId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data.error) throw new Error(data.error || res.statusText)
+    } catch (e) {
+      apply(before)
+      showToast(recallReady ? `沒有存到，請再試一次：${e instanceof Error ? e.message : 'error'}` : '沒有存到：請先在 Supabase 執行 recall_settings SQL')
+    }
+  }
+  const saveSmsLanguage = async (phone: string, lang: SmsLang) => {
+    const before = clients.find(c => c.phone === phone)?.sms_language ?? null
+    const apply = (v: string | null) => setClients(prev => prev.map(c => c.phone === phone ? { ...c, sms_language: v } : c))
+    apply(lang)
+    try {
+      const res = await fetch('/api/admin/clients', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, sms_language: lang }) })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data.error) throw new Error(data.error || res.statusText)
+    } catch (e) {
+      apply(before)
+      showToast(recallReady ? `沒有存到，請再試一次：${e instanceof Error ? e.message : 'error'}` : '沒有存到：請先在 Supabase 執行 recall_settings SQL')
+    }
+  }
   const setReviewOptOut = async (phone: string, value: boolean) => {
     setReviewOptSaving(true)
     try {
@@ -1074,6 +1109,7 @@ export default function DeskAdmin() {
       const res = await fetch('/api/admin/clients')
       const data = await res.json()
       setClients(data.clients || [])
+      setRecallReady(data.recall_ready !== false)
     } catch { setClients([]) }
     setClientsLoading(false)
   }, [])
@@ -3367,7 +3403,7 @@ export default function DeskAdmin() {
   useEffect(() => {
     if (!authed) return
     if (tab === 'calendar') { fetchCalendar(); fetchSettings() }
-    else if (tab === 'clients' || tab === 'not_opted_in') fetchClients()
+    else if (tab === 'clients' || tab === 'not_opted_in' || tab === 'recall') fetchClients()
     else if (tab === 'vaccines') fetchVaccineRecords()
     else if (tab === 'payroll') { fetchPayroll(); fetchPayrollSent() }
     else if (tab === 'settings') fetchSettings()
@@ -6038,7 +6074,7 @@ export default function DeskAdmin() {
                   link('/admin/team-schedule', 'Team Schedule 員工班表', A, { gate: 'team_schedule' }),
                 ])}
                 {group('客人資料 Clients', K, [
-                  navBtn('clients', K), navBtn('not_opted_in', K), navBtn('vaccines', K),
+                  navBtn('clients', K), navBtn('recall', K), navBtn('not_opted_in', K), navBtn('vaccines', K),
                   <ChatSidebarLink key="chat" noIcon className={`${base} ${K.item}`} onClick={() => setSidebarOpen(false)} />,
                   navBtn('reviews', K),
                   link('/admin/reviews', 'Reviews 評價', K, { gate: 'reviews' }),
@@ -7629,6 +7665,13 @@ export default function DeskAdmin() {
                                             <p className="text-sm text-gray-700">{new Date(client.created_at).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})}</p>
                                           </div>
                                         </div>
+                                        <div className="flex items-start gap-2">
+                                          <span className="text-gray-400 mt-0.5">💵</span>
+                                          <div>
+                                            <p className="text-xs text-gray-400">全家累計消費</p>
+                                            <p className="text-sm font-semibold text-gray-700">{fmtMoney(Math.round(client.appointments.filter(a => a.status === 'completed').reduce((t, a) => t + (parseFloat(a.payment_amount || '0') || 0), 0) * 100) / 100)}</p>
+                                          </div>
+                                        </div>
                                         <div className="flex items-start gap-2 pt-2 border-t border-gray-100">
                                           <span className="text-gray-400 mt-0.5">📱</span>
                                           <div className="flex-1 flex items-center justify-between gap-2">
@@ -7671,6 +7714,9 @@ export default function DeskAdmin() {
                                             <span className="block text-xs text-gray-400">Already reviewed — skip this client in the nightly review text</span>
                                           </span>
                                         </label>
+                                        <OwnerSmsLanguage clientName={client.name} lang={client.sms_language} optedIn={!!client.sms_consent}
+                                          pets={client.pets.map(p => ({ name: p.name, info: recallInfo(p, apptsForPet(p, client.pets, client.appointments), id => serviceMap[id] ?? id) }))}
+                                          onSave={l => saveSmsLanguage(client.phone, l)} />
                                       </div>
                                     )}
                                   </div>
@@ -7767,8 +7813,8 @@ export default function DeskAdmin() {
                                           {/* Photo — click the picture to enlarge; use the small 📷 badge to upload/replace */}
                                           <div className="relative group flex-shrink-0">
                                             {pet.photo_url
-                                              ? <img src={pet.photo_url} onClick={() => setPhotoZoom({ url: pet.photo_url!, name: pet.name })} className="cursor-zoom-in w-16 h-16 rounded-2xl object-cover border-2 border-white shadow-md" alt={pet.name} />
-                                              : <div className="w-16 h-16 rounded-2xl bg-sky-100 flex items-center justify-center text-3xl border-2 border-white shadow-md">🐶</div>}
+                                              ? <img src={pet.photo_url} onClick={() => setPhotoZoom({ url: pet.photo_url!, name: pet.name })} className={`cursor-zoom-in w-16 h-16 rounded-2xl object-cover border-2 border-white shadow-md ${sexFrame(pet.sex)}`} alt={pet.name} />
+                                              : <div className={`w-16 h-16 rounded-2xl bg-sky-100 flex items-center justify-center text-3xl border-2 border-white shadow-md ${sexFrame(pet.sex)}`}>🐶</div>}
                                             <label title={pet.photo_url ? 'Replace photo' : 'Upload photo'} className={pet.photo_url
                                               ? `absolute -bottom-1 -right-1 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer shadow border border-gray-200 text-xs ${uploadingPetId===pet.id ? 'bg-gray-200' : uploadDonePetId===pet.id ? 'bg-green-500 text-white' : 'bg-white hover:bg-sky-50'}`
                                               : `absolute inset-0 rounded-2xl flex items-center justify-center cursor-pointer transition-all ${uploadingPetId===pet.id ? 'bg-black/50' : uploadDonePetId===pet.id ? 'bg-green-500/80' : 'bg-black/0 group-hover:bg-black/40'}`}>
@@ -7898,6 +7944,8 @@ export default function DeskAdmin() {
                                               )}
                                             </div>
 
+                                            <SexPicker sex={pet.sex} onSave={patch => savePetSettings(client.phone, pet.id, patch)} />
+
                                             {/* Vaccine status (editable) */}
                                             <div className="flex items-center gap-2 mt-2 flex-wrap">
                                               {editingVaccineId === pet.id ? (
@@ -7930,6 +7978,10 @@ export default function DeskAdmin() {
                                             </div>
                                           </div>
                                         </div>
+
+                                        {/* Come-back weeks, booking note, spending */}
+                                        <RecallPanel pet={pet} onSave={patch => savePetSettings(client.phone, pet.id, patch)}
+                                          info={recallInfo(pet, apptsForPet(pet, client.pets, client.appointments), id => serviceMap[id] ?? id)} />
 
                                         {/* Appointment history — collapsible */}
                                         <div className="border-t border-gray-100 mx-4 mb-3 pt-2">
@@ -8164,6 +8216,12 @@ export default function DeskAdmin() {
           )}
 
           {/* NOT OPTED IN (SMS) */}
+          {tab === 'recall' && (
+            <RecallList clients={clients} loading={clientsLoading} ready={recallReady} serviceName={id => serviceMap[id] ?? id}
+              onSavePet={savePetSettings} onSaveLang={saveSmsLanguage}
+              onOpenClient={phone => { setClientTagFilter([]); setClientSearch(phone); setExpandedClient(phone); setTab('clients') }} />
+          )}
+
           {tab === 'not_opted_in' && (() => {
             // 0000000000 = shared placeholder client for anonymous Nail Trim / Top Dog walk-ins (has no phone to text)
             const notOptedIn = clients.filter(c => !c.sms_consent && c.phone !== '0000000000')

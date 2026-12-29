@@ -81,6 +81,7 @@ const DASHBOARD_TABS = [
   { key: 'today',      label: 'Today' },
   { key: 'grooming',   label: 'Grooming Board' },
   { key: 'clients',    label: 'Pet Parents' },
+  { key: 'recall',     label: 'Come-Back List 回訪整理' },
   { key: 'vaccines',   label: 'Vaccine Records' },
   { key: 'payroll',    label: 'Payroll' },
   { key: 'intake',     label: 'New Client Intake' },
